@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Respiro – analisi demo</title>
+<meta name="claude:search" content="Demo mobile di analisi della respirazione: calcola frequenza respiratoria e durate di inspirazione, pausa, espirazione e pausa da un segnale simulato o da un file CSV. Mostra grafico, valori medi e tabella dei cicli.">
+<style>
+body{font-family:system-ui,sans-serif;margin:0 auto;padding:16px;background:#f7f7f5;color:#222;max-width:720px}
+h1{font-size:20px;margin:0 0 10px}
+.note{background:#fff4d6;border:1px solid #e8c86a;padding:10px;border-radius:8px;font-size:14px;margin-bottom:12px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+button{padding:10px 14px;border-radius:8px;border:1px solid #888;background:#fff;font-size:15px}
+button.primary{background:#2d6cdf;color:#fff;border-color:#2d6cdf}
+.file{background:#fff;border:1px solid #ccc;border-radius:8px;padding:8px;font-size:14px}
+canvas{width:100%;height:180px;background:#fff;border:1px solid #ddd;border-radius:8px;box-sizing:border-box}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:8px;margin:12px 0}
+.card{background:#fff;border:1px solid #ddd;border-radius:8px;padding:10px}
+.card b{font-size:22px;display:block}
+.card span{font-size:13px;color:#555}
+table{width:100%;border-collapse:collapse;font-size:13px;background:#fff}
+td,th{border-bottom:1px solid #eee;padding:6px;text-align:right}
+th:first-child,td:first-child{text-align:left}
+#msg{font-size:13px;color:#555;min-height:1em}
+</style>
+</head>
+<body>
+<h1>Analisi della respirazione (demo)</h1>
+<div class="note">Da questa pagina il browser non concede l'accesso ai sensori di movimento del telefono. Puoi provare con un respiro simulato oppure caricare un file CSV con colonne <code>tempo_s,accelerazione</code> (separatore virgola, punto e virgola o tabulazione; oppure una sola colonna con campionamento a 50 Hz).</div>
+<div class="row">
+  <button class="primary" id="sim">Genera respiro simulato</button>
+  <label class="file">CSV: <input type="file" id="file" accept=".csv,.txt,.tsv"></label>
+</div>
+<canvas id="cv" width="700" height="360"></canvas>
+<p id="msg"></p>
+<div class="grid">
+  <div class="card"><b id="rr">–</b><span>frequenza respiratoria (atti/min)</span></div>
+  <div class="card"><b id="ti">–</b><span>Ti inspirazione (s)</span></div>
+  <div class="card"><b id="tp1">–</b><span>Tp1 pausa dopo inspirazione (s)</span></div>
+  <div class="card"><b id="te">–</b><span>Te espirazione (s)</span></div>
+  <div class="card"><b id="tp2">–</b><span>Tp2 pausa dopo espirazione (s)</span></div>
+  <div class="card"><b id="ttot">–</b><span>durata ciclo (s)</span></div>
+  <div class="card"><b id="ie">–</b><span>rapporto I:E (1 : Te/Ti)</span></div>
+  <div class="card"><b id="n">–</b><span>cicli validi</span></div>
+</div>
+<table>
+  <thead><tr><th>ciclo</th><th>Ti</th><th>Tp1</th><th>Te</th><th>Tp2</th><th>Ttot</th></tr></thead>
+  <tbody id="rows"></tbody>
+</table>
+
+<script>
+const $ = id => document.getElementById(id);
+
+function simulate(durS = 120, fs = 50) {
+  const rnd = () => Math.random() * 2 - 1;
+  const segs = [];
+  let t0 = 0;
+  while (t0 < durS) {
+    const Ti = 2.0 + 0.3 * rnd(), Tp1 = 0.6 + 0.15 * rnd(),
+          Te = 3.0 + 0.4 * rnd(), Tp2 = 1.0 + 0.2 * rnd();
+    segs.push([t0, t0 += Ti, 0, 1]);
+    segs.push([t0, t0 += Tp1, 1, 1]);
+    segs.push([t0, t0 += Te, 1, 0]);
+    segs.push([t0, t0 += Tp2, 0, 0]);
+  }
+  const t = [], x = [];
+  let k = 0;
+  for (let i = 0; i < durS * fs; i++) {
+    const tau = i / fs;
+    while (k < segs.length - 1 && tau >= segs[k][1]) k++;
+    const [a, b, y0, y1] = segs[k];
+    const u = Math.min(1, Math.max(0, (tau - a) / (b - a)));
+    const y = y0 + (y1 - y0) * (1 - Math.cos(Math.PI * u)) / 2;
+    t.push(tau);
+    x.push(0.3 * y + 0.01 * Math.sin(2 * Math.PI * 0.05 * tau) + 0.02 * rnd());
+  }
+  return { t, x };
+}
+
+function parseCSV(text) {
+  const t = [], x = [];
+  for (const line of text.split(/\r?\n/)) {
+    const p = line.split(/[;,\t]/).map(v => parseFloat(v.trim()));
+    if (p.length >= 2 && isFinite(p[0]) && isFinite(p[1])) { t.push(p[0]); x.push(p[1]); }
+    else if (p.length === 1 && isFinite(p[0])) { x.push(p[0]); }
+  }
+  if (t.length === 0) return { t: x.map((_, i) => i / 50), x };
+  return { t, x };
+}
+
+function movAvg(x, w) {
+  const n = x.length, h = Math.floor(w / 2), pre = new Float64Array(n + 1);
+  for (let i = 0; i < n; i++) pre[i + 1] = pre[i] + x[i];
+  const out = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - h), b = Math.min(n, i + h + 1);
+    out[i] = (pre[b] - pre[a]) / (b - a);
+  }
+  return out;
+}
+
+function std(a) {
+  const m = a.reduce((s, v) => s + v, 0) / a.length;
+  return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / a.length);
+}
+
+function median(a) {
+  const b = [...a].sort((p, q) => p - q), m = b.length >> 1;
+  return b.length % 2 ? b[m] : (b[m - 1] + b[m]) / 2;
+}
+
+function analyze(t, x) {
+  const n = x.length;
+  const fs = (n - 1) / (t[n - 1] - t[0]);
+  // banda ~0.12–3 Hz: media mobile breve meno media mobile lunga
+  const lo = movAvg(x, Math.max(1, Math.round(0.3 * fs)));
+  const slow = movAvg(x, Math.max(1, Math.round(8 * fs)));
+  const s = new Float64Array(n);
+  for (let i = 0; i < n; i++) s[i] = lo[i] - slow[i];
+
+  const d = new Float64Array(n);
+  for (let i = 1; i < n - 1; i++) d[i] = (s[i + 1] - s[i - 1]) * fs / 2;
+  const thr = 0.15 * std(d.slice(1, n - 1));
+  const dist = Math.round(1.5 * fs);
+
+  const ev = [];
+  for (let i = dist; i < n - dist; i++) {
+    let isMax = true, isMin = true;
+    for (let k = -dist; k <= dist && (isMax || isMin); k++) {
+      if (k === 0) continue;
+      if (s[i + k] >= s[i]) isMax = false;
+      if (s[i + k] <= s[i]) isMin = false;
+    }
+    if (isMax) ev.push({ i, type: 'P' });
+    else if (isMin) ev.push({ i, type: 'V' });
+  }
+
+  const plat = i => {
+    let a = i, b = i;
+    while (a > 0 && i - a < dist && Math.abs(d[a]) < thr) a--;
+    while (b < n - 1 && b - i < dist && Math.abs(d[b]) < thr) b++;
+    return { s: a, e: b };
+  };
+
+  const cycles = [];
+  for (let k = 0; k + 2 < ev.length; k++) {
+    const A = ev[k], B = ev[k + 1], C = ev[k + 2];
+    if (!(A.type === 'V' && B.type === 'P' && C.type === 'V')) continue;
+    const pA = plat(A.i), pB = plat(B.i), pC = plat(C.i);
+    const Ti = (pB.s - pA.e) / fs, Tp1 = (pB.e - pB.s) / fs;
+    const Te = (pC.s - pB.e) / fs, Tp2 = (pC.e - pC.s) / fs;
+    const vals = [Ti, Tp1, Te, Tp2];
+    if (vals.some(v => !isFinite(v) || v < 0)) continue;
+    if (Ti < 0.3 || Te < 0.3) continue;
+    cycles.push({ Ti, Tp1, Te, Tp2, Ttot: Ti + Tp1 + Te + Tp2 });
+  }
+  return {
+    t, s, fs, cycles,
+    peaks: ev.filter(e => e.type === 'P').map(e => e.i),
+    valleys: ev.filter(e => e.type === 'V').map(e => e.i)
+  };
+}
+
+function draw(res) {
+  const cv = $('cv'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+  g.clearRect(0, 0, W, H);
+  const { t, s, peaks, valleys } = res, n = s.length;
+  if (n < 2) return;
+  let mn = Infinity, mx = -Infinity;
+  for (const v of s) { if (v < mn) mn = v; if (v > mx) mx = v; }
+  const X = i => 10 + (t[i] - t[0]) / (t[n - 1] - t[0]) * (W - 20);
+  const Y = v => H - 10 - (v - mn) / ((mx - mn) || 1) * (H - 20);
+  g.strokeStyle = '#2d6cdf'; g.lineWidth = 2; g.beginPath();
+  for (let i = 0; i < n; i++) { const x = X(i), y = Y(s[i]); i ? g.lineTo(x, y) : g.moveTo(x, y); }
+  g.stroke();
+  g.fillStyle = '#d33';
+  for (const i of peaks) { g.beginPath(); g.arc(X(i), Y(s[i]), 4, 0, 7); g.fill(); }
+  g.fillStyle = '#1a9';
+  for (const i of valleys) { g.beginPath(); g.arc(X(i), Y(s[i]), 4, 0, 7); g.fill(); }
+}
+
+function render(res) {
+  const c = res.cycles;
+  draw(res);
+  $('msg').textContent = `Campione: ${res.fs.toFixed(1)} Hz · durata ${(res.t[res.t.length - 1] - res.t[0]).toFixed(0)} s · rosso = fine inspirazione, verde = fine espirazione`;
+  if (c.length < 2) {
+    $('msg').textContent += ' · cicli validi insufficienti (servono almeno 2 respiri completi)';
+    return;
+  }
+  const med = k => median(c.map(x => x[k]));
+  const ttot = med('Ttot');
+  $('rr').textContent = (60 / ttot).toFixed(1);
+  $('ti').textContent = med('Ti').toFixed(2);
+  $('tp1').textContent = med('Tp1').toFixed(2);
+  $('te').textContent = med('Te').toFixed(2);
+  $('tp2').textContent = med('Tp2').toFixed(2);
+  $('ttot').textContent = ttot.toFixed(2);
+  $('ie').textContent = `1 : ${(med('Te') / med('Ti')).toFixed(2)}`;
+  $('n').textContent = c.length;
+  $('rows').innerHTML = c.map((x, i) =>
+    `<tr><td>${i + 1}</td><td>${x.Ti.toFixed(2)}</td><td>${x.Tp1.toFixed(2)}</td><td>${x.Te.toFixed(2)}</td><td>${x.Tp2.toFixed(2)}</td><td>${x.Ttot.toFixed(2)}</td></tr>`
+  ).join('');
+}
+
+$('sim').onclick = () => render(analyze(...Object.values(simulate())));
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  const d = parseCSV(await f.text());
+  if (d.x.length < 10) { $('msg').textContent = 'File non riconosciuto o troppo corto.'; return; }
+  render(analyze(d.t, d.x));
+};
+</script>
+</body>
+</html>
