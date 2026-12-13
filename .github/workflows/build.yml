@@ -29,6 +29,9 @@ jobs:
         with:
           gradle-version: '8.7'
 
+      - name: Unit tests (analisi del respiro e guida)
+        run: gradle testDebugUnitTest --no-daemon
+
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 

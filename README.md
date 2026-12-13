@@ -1,0 +1,73 @@
+# Respiro
+
+App Android che misura il respiro con l'accelerometro del telefono appoggiato sull'addome
+e guida l'utente, con un biofeedback sonoro, a rallentare gradualmente la frequenza respiratoria.
+
+## Come si usa
+
+1. **Analisi iniziale** (1–5 minuti, predefinito 2): sdraiati sulla schiena, telefono sull'addome
+   poco sopra l'ombelico. Una voce chiede un respiro profondo (calibrazione), poi si respira
+   in modo naturale. Al termine l'app salva i **valori di partenza**.
+2. **Biofeedback**: la guida (cerchio sullo schermo e tono) parte esattamente dal tuo respiro
+   e rallenta di 0,5 atti/min alla volta fino all'obiettivo (predefinito 6 atti/min).
+
+## Cosa misura
+
+Per ogni ciclo respiratorio:
+
+| simbolo | fase |
+|---|---|
+| Ti  | inspirazione |
+| Tp1 | pausa alla fine dell'inspirazione |
+| Te  | espirazione |
+| Tp2 | pausa alla fine dell'espirazione |
+| Ttot | durata del ciclo (frequenza = 60 / Ttot) |
+
+I valori di partenza sono le mediane sui cicli validi, con intervallo interquartile e coefficiente
+di variazione; in più rapporto I:E, Ti/Ttot e la quota di cicli con pause ≥ 0,2 s.
+
+## Metodo di analisi (`app/src/main/java/it/respiro/app/core`)
+
+1. I tre assi dell'accelerometro vengono ricampionati a 25 Hz e filtrati con un passa-basso
+   Butterworth a fase nulla. Il passa-basso si adatta alla frequenza respiratoria (circa 6 volte
+   la frequenza, tra 0,6 e 1,5 Hz): sui respiri lenti serve più filtraggio per distinguere una pausa vera dal rumore.
+2. L'**asse principale** del movimento (analisi delle componenti principali sui 3 assi filtrati
+   anche con un passa-alto a 0,03 Hz) è la direzione in cui il telefono si inclina respirando.
+   Il segnale respiratorio è la proiezione su questo asse, con la sola deriva lineare rimossa
+   (un passa-alto renderebbe in pendenza le pause dei respiri lenti).
+3. Il **verso dell'inspirazione** è dato dal respiro profondo della calibrazione; se la
+   calibrazione non riesce, si sceglie il verso in cui l'inspirazione risulta più breve dell'espirazione.
+4. Picchi e valli vengono trovati con un algoritmo a isteresi (zig-zag), robusto a respiri irregolari.
+5. Le **pause** attorno a ogni picco e valle sono i tratti in cui il flusso (derivata del segnale)
+   resta sotto il 10% del flusso di picco della fase adiacente e il segnale resta entro il 15%
+   dell'ampiezza dal picco. I confini sono interpolati tra i campioni.
+6. I cicli con durate o ampiezze non plausibili (movimenti, colpi di tosse) vengono scartati.
+
+Su respiri simulati con rumore, deriva e campionamento irregolare l'errore sulle mediane delle
+quattro fasi è inferiore a 0,1 s a riposo e a circa 0,3 s per respiri molto lenti (~5 atti/min)
+(`app/src/test`). Con un respiro senza pause reali l'algoritmo riporta pause di circa 0,1 s:
+è l'effetto della soglia sul flusso.
+
+## Biofeedback (`core/Pacer.kt`)
+
+- Lo schema della guida parte dalle durate di partenza. Rallentando, il tempo aggiunto va per il 50%
+  all'espirazione, 30% all'inspirazione, 15% alla pausa dopo l'espirazione e 5% alla pausa dopo l'inspirazione.
+- Un cambio di frequenza viene applicato solo all'inizio del respiro successivo.
+- Un respiro è "a ritmo" se dura almeno il 90% di quello della guida. Dopo 4 respiri a ritmo di fila
+  (e almeno 45 s allo stesso livello) la guida rallenta di un passo. Se per 6 respiri di fila
+  l'utente resta molto più veloce, la guida torna indietro di un passo.
+- **Suoni** (sintetizzati, scala pentatonica): una nota leggera per ogni respiro a ritmo;
+  un accordo quando la tua frequenza misurata (mediana degli ultimi 3 respiri) scende di almeno
+  0,25 atti/min sotto il miglior valore raggiunto; un arpeggio quando la guida rallenta.
+- Il tono guida sale durante l'inspirazione, si abbassa di volume nelle pause e scende durante
+  l'espirazione: si può seguire a occhi chiusi.
+
+## Dati
+
+Ogni registrazione salva in `Android/data/it.respiro.app/files/` tre CSV: dati grezzi
+(`tempo_s,ax,ay,az`), cicli (Ti, Tp1, Te, Tp2, Ttot, validità) e, nel biofeedback, la traccia della guida.
+
+## Build
+
+GitHub Actions esegue i test e produce l'APK di debug (artefatto `respiro-debug-apk`).
+In locale: `gradle testDebugUnitTest assembleDebug`.
