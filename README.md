@@ -5,11 +5,14 @@ e guida l'utente, con un biofeedback sonoro, a rallentare gradualmente la freque
 
 ## Come si usa
 
-1. **Analisi iniziale** (1–5 minuti, predefinito 2): sdraiati sulla schiena, telefono sull'addome
-   poco sopra l'ombelico. Una voce chiede un respiro profondo (calibrazione), poi si respira
-   in modo naturale. Al termine l'app salva i **valori di partenza**.
-2. **Biofeedback**: la guida (cerchio sullo schermo e tono) parte esattamente dal tuo respiro
-   e rallenta di 0,5 atti/min alla volta fino all'obiettivo (predefinito 6 atti/min).
+1. **Analisi iniziale** (30 s di ambientamento + 1–5 minuti di misura, predefinito 2): sdraiati sulla
+   schiena, telefono sull'addome poco sopra l'ombelico. Si respira come sempre: l'app non chiede nulla,
+   così registra il respiro abituale. Al termine salva i **valori di partenza**.
+   Solo se dal respiro non si capisce con sicurezza quando si inspira, alla fine chiede un respiro profondo.
+2. **Biofeedback**: dopo pochi secondi per sistemarsi, la guida (cerchio sullo schermo e tono) parte
+   esattamente dal tuo respiro e rallenta di 0,5 atti/min alla volta fino all'obiettivo (predefinito 6 atti/min).
+
+Le istruzioni a schermo e vocali sono frasi brevi, con una sola richiesta per volta.
 
 ## Cosa misura
 
@@ -35,8 +38,15 @@ di variazione; in più rapporto I:E, Ti/Ttot e la quota di cicli con pause ≥ 0
    anche con un passa-alto a 0,03 Hz) è la direzione in cui il telefono si inclina respirando.
    Il segnale respiratorio è la proiezione su questo asse, con la sola deriva lineare rimossa
    (un passa-alto renderebbe in pendenza le pause dei respiri lenti).
-3. Il **verso dell'inspirazione** è dato dal respiro profondo della calibrazione; se la
-   calibrazione non riesce, si sceglie il verso in cui l'inspirazione risulta più breve dell'espirazione.
+3. Il **verso dell'inspirazione** (quale direzione del segnale è inspirazione) si ricava senza chiedere
+   nulla alla persona:
+   - nell'analisi, dalla forma del respiro spontaneo, con tre indizi tipici del respiro a riposo:
+     l'inspirazione dura meno dell'espirazione; la pausa dopo l'espirazione è più lunga di quella dopo
+     l'inspirazione; l'espirazione è passiva, con il flusso massimo all'inizio e poi un rallentamento
+     graduale. Ogni indizio vale da −1 a +1; con un totale di almeno 1 il verso è considerato sicuro.
+     Altrimenti, a misura finita, l'app chiede un solo respiro profondo e lo usa per decidere;
+   - nel biofeedback, dal confronto con la guida (correlazione su almeno 20 s): chi segue la guida inspira quando sale.
+   Se il verso fosse sbagliato la frequenza resterebbe corretta, ma Ti/Te e Tp1/Tp2 risulterebbero scambiati.
 4. Picchi e valli vengono trovati con un algoritmo a isteresi (zig-zag), robusto a respiri irregolari.
 5. Le **pause** attorno a ogni picco e valle sono i tratti in cui il flusso (derivata del segnale)
    resta sotto il 10% del flusso di picco della fase adiacente e il segnale resta entro il 15%

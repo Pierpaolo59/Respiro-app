@@ -83,35 +83,53 @@ class Analysis(
     val axis: DoubleArray,    // asse principale del movimento (coordinate del telefono)
     val cycles: List<Cycle>,
     val summary: Summary?,
-    val orientedByCalibration: Boolean
+    val orientation: Orientation
 )
+
+/** Come è stato deciso quale verso del segnale corrisponde all'inspirazione. */
+enum class OrientationSource { DEEP_BREATH, GUIDE, PATTERN }
+
+/**
+ * @param score per [OrientationSource.PATTERN]: somma di tre indizi, ciascuno tra −1 e +1
+ *              (Ti più breve di Te; pausa dopo l'espirazione più lunga di quella dopo l'inspirazione;
+ *              espirazione che rallenta gradualmente). Per la guida: correlazione con la guida.
+ * @param confident true se la decisione è affidabile senza chiedere altro all'utente.
+ */
+data class Orientation(val source: OrientationSource, val score: Double, val confident: Boolean)
 
 object BreathAnalyzer {
 
     /**
      * Analizza un tratto di accelerazione triassiale.
      * @param t tempi in secondi; ax, ay, az accelerazione (m/s²)
-     * @param inspDir direzione (3D) del movimento durante un'inspirazione profonda, ottenuta
-     *                dalla calibrazione; serve a stabilire quale verso del segnale è inspirazione.
+     *
+     * Il verso dell'inspirazione si decide, in ordine di priorità:
+     * @param inspDir direzione (3D) del movimento durante un respiro profondo, se è stato chiesto;
+     * @param guideT/guideLevel traccia della guida del biofeedback (0 = fine espirazione, 1 = fine
+     *        inspirazione): chi segue la guida inspira quando la guida sale;
+     * altrimenti dalla forma del respiro spontaneo (vedi [Orientation]).
      */
     fun analyze(
         t: DoubleArray, ax: DoubleArray, ay: DoubleArray, az: DoubleArray,
         inspDir: DoubleArray? = null,
-        cfg: AnalyzerConfig = AnalyzerConfig()
+        cfg: AnalyzerConfig = AnalyzerConfig(),
+        guideT: DoubleArray? = null,
+        guideLevel: DoubleArray? = null
     ): Analysis? {
         // primo passaggio con il filtro standard per stimare la frequenza, poi il passa-basso
         // viene adattato (circa 6 volte la frequenza respiratoria): sui respiri lenti il flusso
         // è piccolo e serve più filtraggio per distinguere una vera pausa dal rumore
-        val first = analyzeWith(t, ax, ay, az, inspDir, cfg) ?: return null
+        val guide = if (guideT != null && guideLevel != null && guideT.size > 10) guideT to guideLevel else null
+        val first = analyzeWith(t, ax, ay, az, inspDir, guide, cfg) ?: return null
         val rr = first.summary?.rr ?: return first
         val fc = (rr / 60.0 * 6.0).coerceIn(0.6, 1.5)
         if (abs(fc - cfg.highCut) < 0.1) return first
-        return analyzeWith(t, ax, ay, az, inspDir, cfg.copy(highCut = fc)) ?: first
+        return analyzeWith(t, ax, ay, az, inspDir, guide, cfg.copy(highCut = fc)) ?: first
     }
 
     private fun analyzeWith(
         t: DoubleArray, ax: DoubleArray, ay: DoubleArray, az: DoubleArray,
-        inspDir: DoubleArray?, cfg: AnalyzerConfig
+        inspDir: DoubleArray?, guide: Pair<DoubleArray, DoubleArray>?, cfg: AnalyzerConfig
     ): Analysis? {
         val n0 = t.size
         if (n0 < 50 || t[n0 - 1] - t[0] < 12.0) return null
@@ -135,11 +153,11 @@ object BreathAnalyzer {
             cov[i][j] = acc / n
         }
         val u = principalAxis(cov)
-        var oriented = false
+        var orientation: Orientation? = null
         if (inspDir != null) {
             val dot = u[0] * inspDir[0] + u[1] * inspDir[1] + u[2] * inspDir[2]
             if (dot < 0) for (i in 0 until 3) u[i] = -u[i]
-            oriented = true
+            orientation = Orientation(OrientationSource.DEEP_BREATH, abs(dot), abs(dot) > 0.5)
         }
         val hpProj = DoubleArray(n) { k -> axes[0][k] * u[0] + axes[1][k] * u[1] + axes[2][k] * u[2] }
         val range = quantile(hpProj, 0.95) - quantile(hpProj, 0.05)
@@ -148,21 +166,99 @@ object BreathAnalyzer {
         detrend(raw)
         var s = DoubleArray(n) { raw[it] / range }
 
+        if (orientation == null && guide != null) {
+            val r = correlation(grid, s, guide.first, guide.second)
+            if (!r.isNaN() && abs(r) >= 0.3) {
+                if (r < 0) {
+                    s = DoubleArray(n) { -s[it] }
+                    for (i in 0 until 3) u[i] = -u[i]
+                }
+                orientation = Orientation(OrientationSource.GUIDE, abs(r), true)
+            }
+        }
+
         var result = segment(grid, s, cfg)
-        if (!oriented) {
-            // senza calibrazione: a riposo l'inspirazione è di norma più breve dell'espirazione
-            val flipped = DoubleArray(n) { -s[it] }
-            val alt = segment(grid, flipped, cfg)
-            val dA = dutyOf(result.second)
-            val dB = dutyOf(alt.second)
-            if (!dB.isNaN() && (dA.isNaN() || dB < dA)) {
-                s = flipped
-                result = alt
-                for (i in 0 until 3) u[i] = -u[i]
+        if (orientation == null) {
+            // dalla forma del respiro spontaneo; capovolgere il segnale scambia Ti↔Te e Tp1↔Tp2,
+            // quindi basta valutare un verso: un punteggio negativo indica il verso opposto
+            val sc = patternScore(grid, result.first, result.second)
+            if (sc.isNaN()) {
+                orientation = Orientation(OrientationSource.PATTERN, 0.0, false)
+            } else {
+                if (sc < 0) {
+                    s = DoubleArray(n) { -s[it] }
+                    for (i in 0 until 3) u[i] = -u[i]
+                    result = segment(grid, s, cfg)
+                }
+                orientation = Orientation(OrientationSource.PATTERN, abs(sc), abs(sc) >= PATTERN_CONFIDENT)
             }
         }
         val (flow, cycles) = result
-        return Analysis(grid, s, flow, u, cycles, summarize(cycles), oriented)
+        return Analysis(grid, s, flow, u, cycles, summarize(cycles), orientation)
+    }
+
+    /** Sopra questo punteggio (massimo 3) il verso dedotto dal respiro spontaneo è considerato sicuro. */
+    const val PATTERN_CONFIDENT = 1.0
+
+    /**
+     * Punteggio a favore del verso attuale (positivo) o di quello opposto (negativo), da tre indizi
+     * tipici del respiro a riposo:
+     * 1. l'inspirazione dura meno dell'espirazione (Ti/(Ti+Te) < 0,5);
+     * 2. la pausa dopo l'espirazione è più lunga di quella dopo l'inspirazione;
+     * 3. l'espirazione è passiva: il flusso massimo arriva presto e poi rallenta gradualmente,
+     *    mentre nell'inspirazione il flusso massimo arriva più tardi.
+     */
+    fun patternScore(t: DoubleArray, flow: DoubleArray, cycles: List<Cycle>): Double {
+        val v = cycles.filter { it.valid }
+        if (v.size < 3) return Double.NaN
+        val duty = median(v.map { it.ti / (it.ti + it.te) })
+        val dPause = median(v.map { it.tp2 - it.tp1 })
+        val posI = ArrayList<Double>()
+        val posE = ArrayList<Double>()
+        for (c in v) {
+            posI.add(peakPosition(t, flow, c.onset, c.inspEnd, +1))
+            posE.add(peakPosition(t, flow, c.expStart, c.expEnd, -1))
+        }
+        val vote1 = ((0.5 - duty) / 0.08).coerceIn(-1.0, 1.0)
+        val vote2 = (dPause / 0.3).coerceIn(-1.0, 1.0)
+        val vote3 = ((median(posI) - median(posE)) / 0.15).coerceIn(-1.0, 1.0)
+        return vote1 + vote2 + vote3
+    }
+
+    /** Posizione (0..1) del flusso massimo (sign=+1) o minimo (sign=−1) dentro una fase. */
+    private fun peakPosition(t: DoubleArray, flow: DoubleArray, a: Double, b: Double, sign: Int): Double {
+        var best = Double.NEGATIVE_INFINITY
+        var tb = a
+        for (k in t.indices) {
+            if (t[k] < a) continue
+            if (t[k] > b) break
+            val f = sign * flow[k]
+            if (f > best) { best = f; tb = t[k] }
+        }
+        return if (b > a) (tb - a) / (b - a) else 0.5
+    }
+
+    /** Correlazione tra il segnale e la guida interpolata sugli stessi tempi (solo dove si sovrappongono). */
+    private fun correlation(t: DoubleArray, s: DoubleArray, gt: DoubleArray, gl: DoubleArray): Double {
+        val a = ArrayList<Double>()
+        val b = ArrayList<Double>()
+        var j = 0
+        for (k in t.indices) {
+            if (t[k] < gt[0] || t[k] > gt[gt.size - 1]) continue
+            while (j < gt.size - 2 && gt[j + 1] < t[k]) j++
+            val dt = gt[j + 1] - gt[j]
+            val w = if (dt > 0) ((t[k] - gt[j]) / dt).coerceIn(0.0, 1.0) else 0.0
+            a.add(s[k]); b.add(gl[j] + w * (gl[j + 1] - gl[j]))
+        }
+        if (a.size < 500) return Double.NaN // servono almeno ~20 s di sovrapposizione (25 Hz)
+        val ma = a.average()
+        val mb = b.average()
+        var sab = 0.0; var saa = 0.0; var sbb = 0.0
+        for (i in a.indices) {
+            val x = a[i] - ma; val y = b[i] - mb
+            sab += x * y; saa += x * x; sbb += y * y
+        }
+        return if (saa > 0 && sbb > 0) sab / kotlin.math.sqrt(saa * sbb) else Double.NaN
     }
 
     /** Rimuove la retta di regressione (deriva lineare nella finestra). */
@@ -175,12 +271,6 @@ object BreathAnalyzer {
         for (i in 0 until n) { num += (i - mi) * (x[i] - mx); den += (i - mi) * (i - mi) }
         val b = if (den > 0) num / den else 0.0
         for (i in 0 until n) x[i] -= mx + b * (i - mi)
-    }
-
-    private fun dutyOf(c: List<Cycle>): Double {
-        val v = c.filter { it.valid }
-        if (v.size < 2) return Double.NaN
-        return median(v.map { it.ti / (it.ti + it.te) })
     }
 
     private data class Ext(val idx: Int, val peak: Boolean)

@@ -22,26 +22,28 @@ data class Baseline(
     val pauseIn: Double,
     val pauseOut: Double,
     val cycles: Int,
-    val quality: Double
+    val quality: Double,
+    val orientation: String = ""   // come è stato riconosciuto l'inizio dell'inspirazione
 ) {
     fun pattern() = BreathPattern(ti, tp1, te, tp2)
 
     fun toJson(): JSONObject = JSONObject()
         .put("date", date).put("rr", rr).put("ti", ti).put("tp1", tp1).put("te", te).put("tp2", tp2)
         .put("ttotCv", ttotCv).put("ie", ie).put("duty", duty).put("pauseIn", pauseIn).put("pauseOut", pauseOut)
-        .put("cycles", cycles).put("quality", quality)
+        .put("cycles", cycles).put("quality", quality).put("orientation", orientation)
 
     companion object {
-        fun from(s: Summary) = Baseline(
+        fun from(s: Summary, orientation: String) = Baseline(
             System.currentTimeMillis(), s.rr, s.ti.median, s.tp1.median, s.te.median, s.tp2.median,
             s.ttot.cv, s.ieRatio.median, s.duty.median, s.pauseInFraction, s.pauseOutFraction,
-            s.validCycles, s.quality
+            s.validCycles, s.quality, orientation
         )
 
         fun fromJson(o: JSONObject) = Baseline(
             o.getLong("date"), o.getDouble("rr"), o.getDouble("ti"), o.getDouble("tp1"), o.getDouble("te"),
             o.getDouble("tp2"), o.getDouble("ttotCv"), o.getDouble("ie"), o.getDouble("duty"),
-            o.getDouble("pauseIn"), o.getDouble("pauseOut"), o.getInt("cycles"), o.getDouble("quality")
+            o.getDouble("pauseIn"), o.getDouble("pauseOut"), o.getInt("cycles"), o.getDouble("quality"),
+            o.optString("orientation", "")
         )
     }
 }

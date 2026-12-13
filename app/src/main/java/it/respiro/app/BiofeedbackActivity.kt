@@ -29,14 +29,13 @@ import java.util.Locale
  * l'utente segue la guida e la sua frequenza scende, un suono piacevole lo premia.
  */
 class BiofeedbackActivity : Activity() {
-    private enum class State { IDLE, CALIB, RUN, DONE }
+    private enum class State { IDLE, SETTLE, RUN, DONE }
 
     private lateinit var store: Store
     private lateinit var baseline: Baseline
     private lateinit var rec: Recorder
     private lateinit var sound: SoundEngine
     private lateinit var speaker: Speaker
-    private lateinit var calib: Calibration
 
     private lateinit var startBtn: Button
     private lateinit var pacerView: PacerView
@@ -62,7 +61,7 @@ class BiofeedbackActivity : Activity() {
     private val frame = object : Runnable {
         override fun run() {
             onFrame()
-            if (state == State.CALIB || state == State.RUN) handler.postDelayed(this, 33)
+            if (state == State.SETTLE || state == State.RUN) handler.postDelayed(this, 33)
         }
     }
 
@@ -82,17 +81,21 @@ class BiofeedbackActivity : Activity() {
         rec = Recorder(this)
         sound = SoundEngine().apply { guideEnabled = store.guideTone }
         speaker = Speaker(this).apply { enabled = store.voice }
-        calib = Calibration(speaker, sound)
 
         val col = column()
+        col.addView(label("Come fare", 18f, true))
         col.addView(label(
-            "Partenza: ${fmt(b.rr)} atti/min (Ti ${fmt(b.ti, 1)} s, pausa ${fmt(b.tp1, 1)} s, " +
-                "Te ${fmt(b.te, 1)} s, pausa ${fmt(b.tp2, 1)} s). Obiettivo: ${fmt(store.finalRr)} atti/min, " +
-                "riducendo di ${fmt(store.stepRr, 2)} alla volta. Durata ${store.sessionMinutes} min.\n" +
-                "Il tono sale mentre inspiri, resta fermo e più piano nelle pause, scende mentre espiri. " +
-                "Quando il tuo respiro rallenta senti un suono di premio.", 14f
+            "1. Sdraiati e appoggia il telefono sull'addome, come nell'analisi.\n" +
+                "2. Premi Avvia.\n" +
+                "3. Segui il suono: quando sale inspiri, quando scende espiri. " +
+                "Quando il suono è fermo e più piano, fai una pausa.\n\n" +
+                "La guida parte dal tuo respiro di oggi e rallenta poco alla volta. " +
+                "Se riesci a seguirla senti un suono di premio. Dura ${store.sessionMinutes} minuti.", 16f
         ))
-        startBtn = button("Avvia la sessione") { if (state == State.CALIB || state == State.RUN) end(false) else begin() }
+        col.addView(label(
+            "Partenza ${fmt(b.rr)} atti/min · obiettivo ${fmt(minOf(store.finalRr, b.rr))} atti/min", 14f
+        ))
+        startBtn = button("Avvia") { if (state == State.SETTLE || state == State.RUN) end(false) else begin() }
         col.addView(startBtn)
         pacerView = PacerView(this)
         col.addView(pacerView)
@@ -128,8 +131,8 @@ class BiofeedbackActivity : Activity() {
         coach = Coach(CoachConfig(baselineRr = baseline.rr, startRr = startRr, finalRr = finalRr, step = store.stepRr))
         rec.start()
         sound.start()
-        calib.begin()
-        state = State.CALIB
+        state = State.SETTLE
+        speaker.say("Mettiti comodo.")
         startBtn.text = "Termina"
         handler.post(frame)
     }
@@ -138,20 +141,17 @@ class BiofeedbackActivity : Activity() {
         val t = rec.now()
         val sec = t.toInt()
         when (state) {
-            State.CALIB -> {
-                if (sec != lastSecond) {
-                    lastSecond = sec
-                    if (calib.update(t, rec)) {
-                        state = State.RUN
-                        runFrom = t
-                        lastEnd = t
-                        pacer!!.start(t)
-                        coach!!.start(t)
-                        speaker.say("Segui il suono. Sale mentre inspiri, scende mentre espiri.")
-                    }
+            State.SETTLE -> {
+                if (t >= SETTLE_SEC) {
+                    state = State.RUN
+                    runFrom = t
+                    lastEnd = t
+                    pacer!!.start(t)
+                    coach!!.start(t)
+                    speaker.say("Segui il suono.")
                 }
-                status.text = calib.message()
-                pacerView.set(null, "Calibrazione")
+                status.text = "Mettiti comodo. La guida parte tra poco."
+                pacerView.set(null, "Pronti…")
             }
             State.RUN -> {
                 val p = pacer!!
@@ -175,7 +175,10 @@ class BiofeedbackActivity : Activity() {
         val c = coach!!
         val el = t - runFrom
         val s = rec.snapshot(maxOf(0.0, t - 60))
-        val a = BreathAnalyzer.analyze(s.t, s.ax, s.ay, s.az, calib.inspDir)
+        // il verso dell'inspirazione si ricava dalla guida che la persona sta seguendo
+        val gT = guideT.data.copyOf(guideT.size)
+        val gL = guideL.data.copyOf(guideL.size)
+        val a = BreathAnalyzer.analyze(s.t, s.ax, s.ay, s.az, guideT = gT, guideLevel = gL)
         if (a != null) {
             lastCycles = a.cycles
             // respiri appena conclusi; gli ultimi 1,5 s non sono ancora stabili
@@ -189,17 +192,17 @@ class BiofeedbackActivity : Activity() {
                     CoachEventType.LEVEL_UP -> {
                         pacer!!.setRate(ev.value)
                         sound.levelUp()
-                        speaker.say("Molto bene. Rallentiamo a ${speakRr(ev.value)} respiri al minuto.")
+                        speaker.say("Bene. Rallentiamo un poco.")
                     }
-                    CoachEventType.FINAL_REACHED -> speaker.say("Hai raggiunto l'obiettivo. Mantieni questo ritmo.")
+                    CoachEventType.FINAL_REACHED -> speaker.say("Obiettivo raggiunto. Continua così.")
                     CoachEventType.EASE -> {
                         pacer!!.setRate(ev.value)
-                        speaker.say("Nessun problema, torniamo a ${speakRr(ev.value)} respiri al minuto.")
+                        speaker.say("Va bene così. Torniamo un po' più veloci.")
                     }
                 }
             }
             chart.setData(a.t, a.signal, a.cycles)
-            chart.setGuide(guideT.data.copyOf(guideT.size), guideL.data.copyOf(guideL.size))
+            chart.setGuide(gT, gL)
         }
         val rem = (sessionSec - el).coerceAtLeast(0.0).toInt()
         status.text = "Tempo rimanente %d:%02d".format(rem / 60, rem % 60)
@@ -209,15 +212,6 @@ class BiofeedbackActivity : Activity() {
         if (el >= sessionSec) end(true)
     }
 
-    private fun speakRr(v: Double): String {
-        val whole = Math.floor(v).toInt()
-        val frac = v - whole
-        return when {
-            frac < 0.01 -> "$whole"
-            kotlin.math.abs(frac - 0.5) < 0.01 -> "$whole e mezzo"
-            else -> fmt(v, 2)
-        }
-    }
 
     private fun end(complete: Boolean) {
         handler.removeCallbacks(frame)
@@ -229,11 +223,11 @@ class BiofeedbackActivity : Activity() {
         pacerView.set(null, "Sessione terminata")
         if (!wasRunning) {
             sound.stop()
-            status.text = "Sessione interrotta durante la calibrazione."
+            status.text = "Sessione interrotta prima di iniziare."
             return
         }
         sound.bell()
-        speaker.say(if (complete) "Sessione completata. Ottimo lavoro." else "Sessione terminata.")
+        speaker.say(if (complete) "Finito. Ottimo lavoro." else "Sessione terminata.")
         handler.postDelayed({ sound.stop() }, 3000)
 
         val c = coach!!
@@ -274,7 +268,7 @@ class BiofeedbackActivity : Activity() {
 
     override fun onPause() {
         super.onPause()
-        if (state == State.CALIB || state == State.RUN) end(false)
+        if (state == State.SETTLE || state == State.RUN) end(false)
     }
 
     override fun onDestroy() {
@@ -284,5 +278,9 @@ class BiofeedbackActivity : Activity() {
         rec.stop()
         sound.stop()
         speaker.shutdown()
+    }
+
+    companion object {
+        const val SETTLE_SEC = 8.0
     }
 }

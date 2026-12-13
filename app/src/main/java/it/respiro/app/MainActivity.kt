@@ -20,10 +20,10 @@ class MainActivity : Activity() {
         val col = column()
         col.addView(label("Respiro", 26f, true))
         col.addView(label(
-            "1. L'analisi iniziale misura il tuo respiro spontaneo: frequenza e durata di inspirazione, " +
-                "pausa dopo l'inspirazione, espirazione e pausa dopo l'espirazione.\n" +
-                "2. Il biofeedback parte da quei valori e ti guida a rallentare il respiro poco alla volta, " +
-                "premiando ogni riduzione con un suono.", 15f
+            "Due passi:\n" +
+                "1. Analisi: l'app ascolta il tuo respiro abituale. Tu respiri come sempre.\n" +
+                "2. Biofeedback: un suono ti guida a rallentare il respiro, poco alla volta. " +
+                "Quando ci riesci, senti un suono di premio.", 15f
         ))
         col.addView(button("1 · Analisi iniziale") { startActivity(Intent(this, AnalysisActivity::class.java)) })
         feedbackBtn = button("2 · Sessione di biofeedback") { startActivity(Intent(this, BiofeedbackActivity::class.java)) }
@@ -70,7 +70,8 @@ class MainActivity : Activity() {
             "Misurati il ${dateText(b.date)} su ${b.cycles} respiri\n" +
                 "Frequenza: ${fmt(b.rr)} atti/min (variabilità ${fmt(b.ttotCv * 100, 0)}%)\n" +
                 "Ti ${fmt(b.ti, 2)} s · Tp1 ${fmt(b.tp1, 2)} s · Te ${fmt(b.te, 2)} s · Tp2 ${fmt(b.tp2, 2)} s\n" +
-                "I:E = 1 : ${fmt(b.ie, 2)}"
+                "I:E = 1 : ${fmt(b.ie, 2)}" +
+                if (b.orientation == "incerto") "\nInspirazione ed espirazione non distinte con certezza: ripeti l'analisi." else ""
         }
         val a = store.sessions()
         historyText.text = if (a.length() == 0) "Nessuna sessione." else buildString {
