@@ -43,10 +43,12 @@ di variazione; in più rapporto I:E, Ti/Ttot e la quota di cicli con pause ≥ 0
    dell'ampiezza dal picco. I confini sono interpolati tra i campioni.
 6. I cicli con durate o ampiezze non plausibili (movimenti, colpi di tosse) vengono scartati.
 
-Su respiri simulati con rumore, deriva e campionamento irregolare l'errore sulle mediane delle
-quattro fasi è inferiore a 0,1 s a riposo e a circa 0,3 s per respiri molto lenti (~5 atti/min)
-(`app/src/test`). Con un respiro senza pause reali l'algoritmo riporta pause di circa 0,1 s:
-è l'effetto della soglia sul flusso.
+Su respiri simulati con rumore, deriva e campionamento irregolare (`app/src/test`) l'errore sulle
+mediane delle quattro fasi è inferiore a 0,1 s per un respiro a riposo con pause, e arriva a circa
+0,3 s per respiri molto lenti (~5 atti/min). Con un respiro senza pause reali l'algoritmo riporta
+pause di circa 0,13 s, sottratte a inspirazione ed espirazione: è l'effetto della soglia sul flusso.
+Sono verifiche su segnali simulati: la validazione su persone reali (per esempio contro una fascia
+respiratoria o un pneumotacografo) resta da fare.
 
 ## Biofeedback (`core/Pacer.kt`)
 
