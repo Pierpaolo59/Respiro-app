@@ -23,27 +23,28 @@ data class Baseline(
     val pauseOut: Double,
     val cycles: Int,
     val quality: Double,
-    val orientation: String = ""   // come è stato riconosciuto l'inizio dell'inspirazione
+    val orientation: String = "",  // come è stato riconosciuto l'inizio dell'inspirazione
+    val reliable: Boolean = true
 ) {
     fun pattern() = BreathPattern(ti, tp1, te, tp2)
 
     fun toJson(): JSONObject = JSONObject()
         .put("date", date).put("rr", rr).put("ti", ti).put("tp1", tp1).put("te", te).put("tp2", tp2)
         .put("ttotCv", ttotCv).put("ie", ie).put("duty", duty).put("pauseIn", pauseIn).put("pauseOut", pauseOut)
-        .put("cycles", cycles).put("quality", quality).put("orientation", orientation)
+        .put("cycles", cycles).put("quality", quality).put("orientation", orientation).put("reliable", reliable)
 
     companion object {
-        fun from(s: Summary, orientation: String) = Baseline(
+        fun from(s: Summary, orientation: String, reliable: Boolean) = Baseline(
             System.currentTimeMillis(), s.rr, s.ti.median, s.tp1.median, s.te.median, s.tp2.median,
             s.ttot.cv, s.ieRatio.median, s.duty.median, s.pauseInFraction, s.pauseOutFraction,
-            s.validCycles, s.quality, orientation
+            s.validCycles, s.quality, orientation, reliable
         )
 
         fun fromJson(o: JSONObject) = Baseline(
             o.getLong("date"), o.getDouble("rr"), o.getDouble("ti"), o.getDouble("tp1"), o.getDouble("te"),
             o.getDouble("tp2"), o.getDouble("ttotCv"), o.getDouble("ie"), o.getDouble("duty"),
             o.getDouble("pauseIn"), o.getDouble("pauseOut"), o.getInt("cycles"), o.getDouble("quality"),
-            o.optString("orientation", "")
+            o.optString("orientation", ""), o.optBoolean("reliable", true)
         )
     }
 }
@@ -69,6 +70,25 @@ class Store(private val ctx: Context) {
     var voice: Boolean
         get() = p.getBoolean("voice", true)
         set(v) = p.edit().putBoolean("voice", v).apply()
+
+    /** Nome della voce di sintesi scelta (vuoto = la più naturale disponibile). */
+    var voiceName: String
+        get() = p.getString("voiceName", "") ?: ""
+        set(v) = p.edit().putString("voiceName", v).apply()
+    /** Cartella con le frasi registrate (URI SAF), vuoto = nessuna. */
+    var voiceFolder: String
+        get() = p.getString("voiceFolder", "") ?: ""
+        set(v) = p.edit().putString("voiceFolder", v).apply()
+    /** Musica di premio: "archi" (integrata) oppure "file". */
+    var rewardMode: String
+        get() = p.getString("rewardMode", "archi") ?: "archi"
+        set(v) = p.edit().putString("rewardMode", v).apply()
+    var rewardUri: String
+        get() = p.getString("rewardUri", "") ?: ""
+        set(v) = p.edit().putString("rewardUri", v).apply()
+    var rewardName: String
+        get() = p.getString("rewardName", "") ?: ""
+        set(v) = p.edit().putString("rewardName", v).apply()
 
     var baseline: Baseline?
         get() = p.getString("baseline", null)?.let { runCatching { Baseline.fromJson(JSONObject(it)) }.getOrNull() }

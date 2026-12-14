@@ -50,4 +50,15 @@ class PacerTest {
         assertTrue(CoachEventType.EASE in ev)
         assertEquals(12.0, coach.level, 1e-9)
     }
+
+    /** La guida deve partire esattamente alla frequenza misurata nella prova (es. 9 atti/min). */
+    @Test fun guideStartsAtMeasuredRate() {
+        // le mediane delle fasi non sommano esattamente alla mediana del ciclo: la guida deve comunque durare 60/9 s
+        for (b in listOf(BreathPattern(2.4, 0.5, 3.1, 1.2), BreathPattern(2.0, 0.3, 2.6, 0.6), BreathPattern(3.0, 0.8, 3.5, 1.5))) {
+            val pacer = Pacer(b, 9.0)
+            pacer.start(0.0)
+            assertEquals(60.0 / 9.0, pacer.state(0.1).pattern.ttot, 1e-9)
+            assertEquals(9.0, pacer.state(30.0).rr, 1e-9)
+        }
+    }
 }

@@ -68,11 +68,25 @@ respiratoria o un pneumotacografo) resta da fare.
 - Un respiro è "a ritmo" se dura almeno il 90% di quello della guida. Dopo 4 respiri a ritmo di fila
   (e almeno 45 s allo stesso livello) la guida rallenta di un passo. Se per 6 respiri di fila
   l'utente resta molto più veloce, la guida torna indietro di un passo.
-- **Suoni** (sintetizzati, scala pentatonica): una nota leggera per ogni respiro a ritmo;
-  un accordo quando la tua frequenza misurata (mediana degli ultimi 3 respiri) scende di almeno
-  0,25 atti/min sotto il miglior valore raggiunto; un arpeggio quando la guida rallenta.
-- Il tono guida sale durante l'inspirazione, si abbassa di volume nelle pause e scende durante
-  l'espirazione: si può seguire a occhi chiusi.
+- **Partenza**: la guida parte dalla frequenza dell'ultima prova (salvata sempre, anche se con pochi
+  respiri validi, con un avviso). Nei 30 s di ambientamento l'app ascolta il respiro: se in quel
+  momento è già più lento della prova, la guida parte da lì. Non parte mai più veloce.
+- **Premio musicale**, scelto nelle impostazioni:
+  - *archi integrati*: accordi d'archi sintetizzati con attacco e rilascio lenti (circa 1 s e 3,5 s),
+    che formano una progressione Do – La minore – Fa – Sol un respiro riuscito dopo l'altro; un accordo
+    più pieno quando la tua frequenza scende; un accordo lungo che si apre quando la guida rallenta;
+  - *un brano dal telefono*: la musica cresce dolcemente quando respiri a ritmo e sfuma quando ti fermi,
+    riprendendo ogni volta da dove era rimasta.
+- Il tono guida sale durante l'inspirazione, resta fermo nelle pause e scende durante l'espirazione:
+  si può seguire a occhi chiusi.
+
+## Voce
+
+- In automatico si usa la voce italiana di qualità più alta installata; si può sceglierne un'altra.
+- Per una voce del tutto naturale si possono registrare le frasi e scegliere la cartella che le contiene:
+  ogni file ha il nome della frase (`comodo`, `respiro_profondo`, `fine_analisi`, `interrotto`, `segui`,
+  `rallentiamo`, `obiettivo`, `piu_veloce`, `fine_sessione`, con estensione mp3, m4a, ogg o wav).
+  Le frasi mancanti usano la voce di sintesi.
 
 ## Dati
 

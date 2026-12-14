@@ -16,7 +16,7 @@ class DeepBreathCheck(private val speaker: Speaker, private val sound: SoundEngi
     var inspDir: DoubleArray? = null
         private set
 
-    val message = "Ultima cosa: fai un respiro profondo."
+    val message = Prompt.DEEP_BREATH.text
 
     fun reset() {
         inspDir = null
@@ -26,7 +26,7 @@ class DeepBreathCheck(private val speaker: Speaker, private val sound: SoundEngi
         start = t
         inspDir = null
         sound.bell()
-        speaker.say(message)
+        speaker.say(Prompt.DEEP_BREATH)
     }
 
     /** Restituisce true quando il controllo è finito. */

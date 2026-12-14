@@ -1,86 +1,214 @@
 package it.respiro.app
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import android.widget.CheckBox
-import android.widget.LinearLayout
-import android.widget.ScrollView
+import android.provider.OpenableColumns
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
     private lateinit var store: Store
+    private lateinit var speaker: Speaker
     private lateinit var baselineText: TextView
     private lateinit var historyText: TextView
+    private lateinit var voiceText: TextView
+    private lateinit var musicText: TextView
     private lateinit var feedbackBtn: android.widget.Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
-        val col = column()
-        col.addView(label("Respiro", 26f, true))
-        col.addView(label(
-            "Due passi:\n" +
-                "1. Analisi: l'app ascolta il tuo respiro abituale. Tu respiri come sempre.\n" +
+        speaker = Speaker(this)
+        val col = screen()
+        col.addView(heading("Respiro", 40f))
+        col.addView(muted(
+            "1. Prova: l'app ascolta il tuo respiro abituale. Tu respiri come sempre.\n" +
                 "2. Biofeedback: un suono ti guida a rallentare il respiro, poco alla volta. " +
-                "Quando ci riesci, senti un suono di premio.", 15f
+                "Quando ci riesci, senti la musica.", 15f
         ))
-        col.addView(button("1 · Analisi iniziale") { startActivity(Intent(this, AnalysisActivity::class.java)) })
-        feedbackBtn = button("2 · Sessione di biofeedback") { startActivity(Intent(this, BiofeedbackActivity::class.java)) }
+        col.addView(button("1 · Prova del respiro") { startActivity(Intent(this, AnalysisActivity::class.java)) })
+        feedbackBtn = button("2 · Biofeedback") { startActivity(Intent(this, BiofeedbackActivity::class.java)) }
         col.addView(feedbackBtn)
 
-        col.addView(label("Valori di partenza", 18f, true).apply { setPadding(0, dp(16), 0, 0) })
-        baselineText = label("", 15f)
-        col.addView(baselineText)
-
-        col.addView(label("Impostazioni", 18f, true).apply { setPadding(0, dp(16), 0, 0) })
-        col.addView(stepper("Durata analisi", store.analysisSeconds.toDouble(), 60.0, 300.0, 30.0,
-            { "${it.toInt()} s" }) { store.analysisSeconds = it.toInt() })
-        col.addView(stepper("Frequenza obiettivo", store.finalRr, 4.0, 12.0, 0.5,
-            { "${fmt(it)}/min" }) { store.finalRr = it })
-        col.addView(stepper("Riduzione per livello", store.stepRr, 0.25, 1.0, 0.25,
-            { fmt(it, 2) }) { store.stepRr = it })
-        col.addView(stepper("Durata sessione", store.sessionMinutes.toDouble(), 3.0, 30.0, 1.0,
-            { "${it.toInt()} min" }) { store.sessionMinutes = it.toInt() })
-        col.addView(CheckBox(this).apply {
-            text = "Tono guida durante il biofeedback"
-            isChecked = store.guideTone
-            setOnCheckedChangeListener { _, v -> store.guideTone = v }
-        })
-        col.addView(CheckBox(this).apply {
-            text = "Indicazioni vocali"
-            isChecked = store.voice
-            setOnCheckedChangeListener { _, v -> store.voice = v }
+        col.addView(card().apply {
+            addView(label("Valori di partenza", 18f, true))
+            baselineText = label("", 15f).apply { typeface = Fonts.light }
+            addView(baselineText)
         })
 
-        col.addView(label("Ultime sessioni", 18f, true).apply { setPadding(0, dp(16), 0, 0) })
-        historyText = label("", 14f)
-        col.addView(historyText)
-        col.addView(label("I dati grezzi e i cicli di ogni registrazione sono salvati come CSV in:\n${store.dir().absolutePath}", 12f))
-        setContentView(ScrollView(this).apply { addView(col, LinearLayout.LayoutParams(-1, -2)) })
+        col.addView(card().apply {
+            addView(label("Guida", 18f, true))
+            addView(stepper("Durata della prova", store.analysisSeconds.toDouble(), 60.0, 300.0, 30.0,
+                { "${it.toInt()} s" }) { store.analysisSeconds = it.toInt() })
+            addView(stepper("Frequenza obiettivo", store.finalRr, 4.0, 12.0, 0.5,
+                { "${fmt(it)}/min" }) { store.finalRr = it })
+            addView(stepper("Rallentamento per livello", store.stepRr, 0.25, 1.0, 0.25,
+                { fmt(it, 2) }) { store.stepRr = it })
+            addView(stepper("Durata della sessione", store.sessionMinutes.toDouble(), 3.0, 30.0, 1.0,
+                { "${it.toInt()} min" }) { store.sessionMinutes = it.toInt() })
+            addView(checkBox("Tono guida durante il biofeedback", store.guideTone) { store.guideTone = it })
+        })
+
+        col.addView(card().apply {
+            addView(label("Voce", 18f, true))
+            addView(checkBox("Indicazioni vocali", store.voice) { store.voice = it })
+            voiceText = muted("", 14f)
+            addView(voiceText)
+            addView(button("Scegli la voce", primary = false) { pickVoice() })
+            addView(button("Usa frasi registrate da una cartella", primary = false) {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER)
+            })
+            addView(muted(
+                "Per una voce del tutto naturale registra le frasi (anche con il registratore del telefono) " +
+                    "e mettile in una cartella con questi nomi:\n" +
+                    Prompt.values().filter { it != Prompt.TEST }.joinToString("\n") { "${it.key} → \"${it.text}\"" } +
+                    "\n(formati mp3, m4a, ogg o wav). Le frasi mancanti usano la voce di sintesi.", 12f
+            ))
+        })
+
+        col.addView(card().apply {
+            addView(label("Musica di premio", 18f, true))
+            musicText = muted("", 14f)
+            addView(musicText)
+            addView(button("Archi (integrati)", primary = false) {
+                store.rewardMode = "archi"; refreshMusic()
+            })
+            addView(button("Scegli un brano dal telefono", primary = false) {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
+                }
+                startActivityForResult(i, REQ_MUSIC)
+            })
+            addView(muted(
+                "Con un brano scelto, la musica cresce dolcemente quando respiri a ritmo con la guida " +
+                    "e sfuma quando ti fermi; ogni volta riprende da dove era rimasta.", 12f
+            ))
+        })
+
+        col.addView(card().apply {
+            addView(label("Ultime sessioni", 18f, true))
+            historyText = label("", 14f).apply { typeface = Fonts.light }
+            addView(historyText)
+        })
+        col.addView(muted("Dati di ogni registrazione (CSV): ${store.dir().absolutePath}", 11f))
+    }
+
+    private fun voiceLabel(v: Voice, i: Int): String {
+        val q = when {
+            v.quality >= Voice.QUALITY_VERY_HIGH -> "qualità molto alta"
+            v.quality >= Voice.QUALITY_HIGH -> "qualità alta"
+            else -> "qualità normale"
+        }
+        val net = if (v.isNetworkConnectionRequired) ", richiede internet" else ""
+        return "Voce ${i + 1} ($q$net)"
+    }
+
+    private fun pickVoice() {
+        val voices = speaker.italianVoices()
+        if (voices.isEmpty()) {
+            Toast.makeText(this, "Nessuna voce italiana installata. Installa i dati vocali italiani dalle impostazioni di sintesi vocale.", Toast.LENGTH_LONG).show()
+            runCatching { startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) }
+            return
+        }
+        val names = voices.mapIndexed { i, v -> voiceLabel(v, i) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Scegli la voce (si sente un esempio)")
+            .setItems(names) { _, which ->
+                store.voiceName = voices[which].name
+                speaker.chooseVoice(voices[which].name)
+                speaker.say(Prompt.TEST)
+                refreshVoice()
+            }
+            .show()
+    }
+
+    @Deprecated("API di Activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        when (requestCode) {
+            REQ_FOLDER -> {
+                store.voiceFolder = uri.toString()
+                speaker.shutdown()
+                speaker = Speaker(this)
+                refreshVoice()
+            }
+            REQ_MUSIC -> {
+                store.rewardMode = "file"
+                store.rewardUri = uri.toString()
+                store.rewardName = displayName(uri)
+                refreshMusic()
+            }
+        }
+    }
+
+    private fun displayName(uri: Uri): String = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
+        }
+    }.getOrNull() ?: "brano scelto"
+
+    private fun refreshVoice() {
+        val rec = speaker.recordedCount()
+        val total = Prompt.values().size - 1
+        voiceText.text = (if (store.voiceName.isEmpty()) "Voce: la più naturale disponibile." else "Voce scelta.") +
+            if (store.voiceFolder.isNotEmpty()) " Frasi registrate trovate: $rec su $total." else ""
+    }
+
+    private fun refreshMusic() {
+        musicText.text = if (store.rewardMode == "file" && store.rewardUri.isNotEmpty()) {
+            "In uso: ${store.rewardName}"
+        } else {
+            "In uso: archi lenti integrati"
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        refreshVoice()
+        refreshMusic()
         val b = store.baseline
         feedbackBtn.isEnabled = b != null
+        feedbackBtn.alpha = if (b != null) 1f else 0.4f
         baselineText.text = if (b == null) {
-            "Nessuna analisi ancora. Esegui prima l'analisi iniziale."
+            "Nessuna prova ancora. Inizia dalla prova del respiro."
         } else {
-            "Misurati il ${dateText(b.date)} su ${b.cycles} respiri\n" +
-                "Frequenza: ${fmt(b.rr)} atti/min (variabilità ${fmt(b.ttotCv * 100, 0)}%)\n" +
-                "Ti ${fmt(b.ti, 2)} s · Tp1 ${fmt(b.tp1, 2)} s · Te ${fmt(b.te, 2)} s · Tp2 ${fmt(b.tp2, 2)} s\n" +
-                "I:E = 1 : ${fmt(b.ie, 2)}" +
-                if (b.orientation == "incerto") "\nInspirazione ed espirazione non distinte con certezza: ripeti l'analisi." else ""
+            "Prova del ${dateText(b.date)}, ${b.cycles} respiri\n" +
+                "Frequenza ${fmt(b.rr)} atti/min (un respiro ogni ${fmt(60 / b.rr, 1)} s)\n" +
+                "Inspirazione ${fmt(b.ti, 1)} s · pausa ${fmt(b.tp1, 1)} s\n" +
+                "Espirazione ${fmt(b.te, 1)} s · pausa ${fmt(b.tp2, 1)} s" +
+                (if (!b.reliable) "\nPochi respiri validi: se puoi, ripeti la prova." else "") +
+                (if (b.orientation == "incerto") "\nInspirazione ed espirazione non distinte con certezza: ripeti la prova." else "")
         }
         val a = store.sessions()
         historyText.text = if (a.length() == 0) "Nessuna sessione." else buildString {
             for (i in a.length() - 1 downTo maxOf(0, a.length() - 5)) {
                 val o = a.getJSONObject(i)
                 val end = if (o.isNull("endRr")) "–" else fmt(o.getDouble("endRr"))
-                append("${dateText(o.getLong("date"))}: ${fmt(o.getDouble("baselineRr"))} → $end atti/min, " +
-                    "guida fino a ${fmt(o.getDouble("lowestGuideRr"))}, a ritmo ${fmt(o.getDouble("onTargetPct"), 0)}%\n")
+                val start = fmt(o.optDouble("startRr", o.getDouble("baselineRr")))
+                append("${dateText(o.getLong("date"))}: da $start a $end atti/min, " +
+                    "a ritmo ${fmt(o.getDouble("onTargetPct"), 0)}%\n")
             }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        speaker.shutdown()
+    }
+
+    companion object {
+        const val REQ_FOLDER = 1
+        const val REQ_MUSIC = 2
     }
 }

@@ -8,7 +8,8 @@ import android.os.Looper
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
-import android.widget.ScrollView
+import android.net.Uri
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import it.respiro.app.core.BreathAnalyzer
@@ -36,17 +37,24 @@ class BiofeedbackActivity : Activity() {
     private lateinit var rec: Recorder
     private lateinit var sound: SoundEngine
     private lateinit var speaker: Speaker
+    private var reward: Reward? = null
 
+    private lateinit var howTo: View
     private lateinit var startBtn: Button
     private lateinit var pacerView: PacerView
     private lateinit var status: TextView
+    private lateinit var values: View
+    private lateinit var guideValue: TextView
+    private lateinit var yourValue: TextView
     private lateinit var info: TextView
     private lateinit var chart: BreathChartView
+    private lateinit var legend: View
     private lateinit var report: TextView
 
     private var state = State.IDLE
     private var pacer: Pacer? = null
     private var coach: Coach? = null
+    private var startRr = 0.0
     private var runFrom = 0.0
     private var sessionSec = 600.0
     private var lastEnd = 0.0
@@ -69,7 +77,6 @@ class BiofeedbackActivity : Activity() {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = AudioManager.STREAM_MUSIC
-        title = "Biofeedback"
         store = Store(this)
         val b = store.baseline
         if (b == null) {
@@ -82,38 +89,59 @@ class BiofeedbackActivity : Activity() {
         sound = SoundEngine().apply { guideEnabled = store.guideTone }
         speaker = Speaker(this).apply { enabled = store.voice }
 
-        val col = column()
-        col.addView(label("Come fare", 18f, true))
-        col.addView(label(
-            "1. Sdraiati e appoggia il telefono sull'addome, come nell'analisi.\n" +
-                "2. Premi Avvia.\n" +
-                "3. Segui il suono: quando sale inspiri, quando scende espiri. " +
-                "Quando il suono è fermo e più piano, fai una pausa.\n\n" +
-                "La guida parte dal tuo respiro di oggi e rallenta poco alla volta. " +
-                "Se riesci a seguirla senti un suono di premio. Dura ${store.sessionMinutes} minuti.", 16f
-        ))
-        col.addView(label(
-            "Partenza ${fmt(b.rr)} atti/min · obiettivo ${fmt(minOf(store.finalRr, b.rr))} atti/min", 14f
-        ))
+        val col = screen()
+        col.addView(heading("Biofeedback"))
+        howTo = card().apply {
+            addView(label("Come fare", 18f, true))
+            addView(label(
+                "1. Sdraiati e appoggia il telefono sull'addome, come nella prova.\n" +
+                    "2. Premi Avvia.\n" +
+                    "3. Segui il suono: quando sale inspiri, quando scende espiri. " +
+                    "Quando resta fermo, fai una pausa.", 16f
+            ))
+            addView(muted(
+                "La guida parte dal tuo respiro (${fmt(b.rr)} atti/min, prova del ${dateText(b.date)}) " +
+                    "e rallenta poco alla volta fino a ${fmt(minOf(store.finalRr, b.rr))} atti/min. " +
+                    "Quando ci riesci senti la musica. Dura ${store.sessionMinutes} minuti.", 14f
+            ))
+        }
+        col.addView(howTo)
         startBtn = button("Avvia") { if (state == State.SETTLE || state == State.RUN) end(false) else begin() }
         col.addView(startBtn)
         pacerView = PacerView(this)
         col.addView(pacerView)
-        status = label("", 15f)
+        status = label("", 16f).apply { typeface = Fonts.light; gravity = android.view.Gravity.CENTER }
         col.addView(status)
-        info = label("", 16f, true)
+        val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val (g, gv) = bigValue("guida, atti/min")
+        val (y, yv) = bigValue("tu, atti/min")
+        row.addView(g); row.addView(y)
+        guideValue = gv; yourValue = yv
+        values = card().apply { addView(row); visibility = View.GONE }
+        col.addView(values)
+        info = muted("", 14f).apply { gravity = android.view.Gravity.CENTER }
         col.addView(info)
-        chart = BreathChartView(this).apply { windowSec = 40.0 }
+        chart = BreathChartView(this).apply { windowSec = 40.0; heightRatio = 0.55 }
         col.addView(chart)
-        col.addView(label("Linea continua: il tuo respiro · tratteggio: la guida", 12f))
+        legend = muted("Linea bianca: il tuo respiro · tratteggio: la guida", 12f)
+        col.addView(legend)
         report = label("", 15f)
         col.addView(report)
-        setContentView(ScrollView(this).apply { addView(col) })
         pacerView.set(null, "Premi Avvia")
         if (!rec.available) {
-            status.text = "Accelerometro non disponibile su questo telefono."
+            status.text = "Questo telefono non ha l'accelerometro."
             startBtn.isEnabled = false
         }
+    }
+
+    private fun makeReward(): Reward {
+        if (store.rewardMode == "file" && store.rewardUri.isNotEmpty()) {
+            val f = FileReward(this, Uri.parse(store.rewardUri))
+            if (f.ok) return f
+            f.release()
+            Toast.makeText(this, "Non riesco ad aprire il brano scelto: uso gli archi.", Toast.LENGTH_LONG).show()
+        }
+        return StringsReward(sound)
     }
 
     private fun begin() {
@@ -125,16 +153,29 @@ class BiofeedbackActivity : Activity() {
         lastSecond = -1
         report.text = ""
         info.text = ""
-        val startRr = baseline.rr
-        val finalRr = minOf(store.finalRr, startRr)
-        pacer = Pacer(baseline.pattern(), startRr)
-        coach = Coach(CoachConfig(baselineRr = baseline.rr, startRr = startRr, finalRr = finalRr, step = store.stepRr))
+        reward?.release()
+        reward = makeReward()
         rec.start()
         sound.start()
         state = State.SETTLE
-        speaker.say("Mettiti comodo.")
+        howTo.visibility = View.GONE
+        values.visibility = View.VISIBLE
+        guideValue.text = "–"; yourValue.text = "–"
+        speaker.say(Prompt.SETTLE)
         startBtn.text = "Termina"
         handler.post(frame)
+    }
+
+    /**
+     * Frequenza di partenza: quella della prova, ma mai più veloce del respiro di adesso.
+     * Durante l'ambientamento l'app ascolta il respiro: se oggi è già più lento della prova,
+     * la guida parte da lì.
+     */
+    private fun chooseStartRr(): Double {
+        val s = rec.snapshot()
+        val now = BreathAnalyzer.analyze(s.t, s.ax, s.ay, s.az)?.summary
+        val rr = now?.takeIf { it.validCycles >= 2 }?.rr
+        return if (rr != null && rr < baseline.rr) rr else baseline.rr
     }
 
     private fun onFrame() {
@@ -143,21 +184,26 @@ class BiofeedbackActivity : Activity() {
         when (state) {
             State.SETTLE -> {
                 if (t >= SETTLE_SEC) {
+                    startRr = chooseStartRr()
+                    val finalRr = minOf(store.finalRr, startRr)
+                    pacer = Pacer(baseline.pattern(), startRr).also { it.start(t) }
+                    coach = Coach(
+                        CoachConfig(baselineRr = startRr, startRr = startRr, finalRr = finalRr, step = store.stepRr)
+                    ).also { it.start(t) }
                     state = State.RUN
                     runFrom = t
                     lastEnd = t
-                    pacer!!.start(t)
-                    coach!!.start(t)
-                    speaker.say("Segui il suono.")
+                    speaker.say(Prompt.FOLLOW)
                 }
-                status.text = "Mettiti comodo. La guida parte tra poco."
-                pacerView.set(null, "Pronti…")
+                val rem = (SETTLE_SEC - t).coerceAtLeast(0.0).toInt()
+                status.text = "Mettiti comodo e respira come sempre."
+                pacerView.set(null, "La guida parte tra $rem s")
             }
             State.RUN -> {
                 val p = pacer!!
                 val st = p.state(t)
                 sound.setGuide(true, st.level, st.phase == Phase.INHALE || st.phase == Phase.EXHALE)
-                pacerView.set(st, "guida ${fmt(st.rr)} atti/min")
+                pacerView.set(st, "un respiro ogni ${fmt(st.pattern.ttot, 1)} s")
                 if (t - lastGuideSample >= 0.1) {
                     lastGuideSample = t
                     guideT.add(t); guideL.add(st.level)
@@ -187,17 +233,17 @@ class BiofeedbackActivity : Activity() {
                 lastEnd = cy.end
                 breaths.add(cy)
                 for (ev in c.onBreath(cy.ttot, cy.end)) when (ev.type) {
-                    CoachEventType.ON_TARGET -> sound.breathNote(ev.value.toInt())
-                    CoachEventType.REDUCTION -> sound.reduction()
+                    CoachEventType.ON_TARGET -> reward?.onTarget(ev.value.toInt())
+                    CoachEventType.REDUCTION -> reward?.reduction()
                     CoachEventType.LEVEL_UP -> {
                         pacer!!.setRate(ev.value)
-                        sound.levelUp()
-                        speaker.say("Bene. Rallentiamo un poco.")
+                        reward?.levelUp()
+                        speaker.say(Prompt.SLOWER)
                     }
-                    CoachEventType.FINAL_REACHED -> speaker.say("Obiettivo raggiunto. Continua così.")
+                    CoachEventType.FINAL_REACHED -> speaker.say(Prompt.GOAL)
                     CoachEventType.EASE -> {
                         pacer!!.setRate(ev.value)
-                        speaker.say("Va bene così. Torniamo un po' più veloci.")
+                        speaker.say(Prompt.EASE)
                     }
                 }
             }
@@ -207,8 +253,9 @@ class BiofeedbackActivity : Activity() {
         val rem = (sessionSec - el).coerceAtLeast(0.0).toInt()
         status.text = "Tempo rimanente %d:%02d".format(rem / 60, rem % 60)
         val meas = c.rollingRr
-        info.text = "Guida: ${fmt(c.level)} atti/min · Tu: ${if (meas.isNaN()) "–" else fmt(meas)} atti/min\n" +
-            "Respiri a ritmo: ${c.onTargetCount} su ${c.breaths} · serie attuale ${c.streak}"
+        guideValue.text = fmt(c.level)
+        yourValue.text = if (meas.isNaN()) "–" else fmt(meas)
+        info.text = "Respiri a ritmo: ${c.onTargetCount} su ${c.breaths}"
         if (el >= sessionSec) end(true)
     }
 
@@ -220,15 +267,17 @@ class BiofeedbackActivity : Activity() {
         rec.stop()
         sound.setGuide(false, 0.0, false)
         startBtn.text = "Nuova sessione"
+        howTo.visibility = View.VISIBLE
         pacerView.set(null, "Sessione terminata")
         if (!wasRunning) {
             sound.stop()
+            reward?.release(); reward = null
             status.text = "Sessione interrotta prima di iniziare."
             return
         }
         sound.bell()
-        speaker.say(if (complete) "Finito. Ottimo lavoro." else "Sessione terminata.")
-        handler.postDelayed({ sound.stop() }, 3000)
+        speaker.say(if (complete) Prompt.SESSION_DONE else Prompt.STOPPED)
+        handler.postDelayed({ sound.stop(); reward?.release(); reward = null }, 6000)
 
         val c = coach!!
         val stamp = store.stamp()
@@ -250,6 +299,7 @@ class BiofeedbackActivity : Activity() {
             .put("date", System.currentTimeMillis())
             .put("minutes", dur / 60)
             .put("baselineRr", baseline.rr)
+            .put("startRr", startRr)
             .put("lowestGuideRr", c.lowestLevel)
             .put("endRr", if (endRr.isNaN()) JSONObject.NULL else endRr)
             .put("bestRr", c.best)
@@ -259,7 +309,7 @@ class BiofeedbackActivity : Activity() {
 
         report.text = "RISULTATO DELLA SESSIONE\n" +
             "Durata: ${fmt(dur / 60)} min, respiri misurati: ${c.breaths}\n" +
-            "Frequenza di partenza: ${fmt(baseline.rr)} atti/min\n" +
+            "Frequenza di partenza della guida: ${fmt(startRr)} atti/min (prova: ${fmt(baseline.rr)})\n" +
             "Guida più lenta raggiunta: ${fmt(c.lowestLevel)} atti/min\n" +
             "Tua frequenza negli ultimi 2 minuti: ${if (endRr.isNaN()) "–" else fmt(endRr)} atti/min\n" +
             "Respiri a ritmo con la guida: ${fmt(onPct, 0)}%\n\n" +
@@ -277,10 +327,11 @@ class BiofeedbackActivity : Activity() {
         handler.removeCallbacksAndMessages(null)
         rec.stop()
         sound.stop()
+        reward?.release()
         speaker.shutdown()
     }
 
     companion object {
-        const val SETTLE_SEC = 8.0
+        const val SETTLE_SEC = 30.0
     }
 }

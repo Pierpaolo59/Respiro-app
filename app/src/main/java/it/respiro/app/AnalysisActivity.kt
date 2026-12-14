@@ -35,11 +35,11 @@ class AnalysisActivity : Activity() {
     private lateinit var check: DeepBreathCheck
 
     private lateinit var startBtn: Button
-    private lateinit var saveBtn: Button
     private lateinit var status: TextView
     private lateinit var live: TextView
     private lateinit var chart: BreathChartView
     private lateinit var report: TextView
+    private lateinit var howTo: View
 
     private var state = State.IDLE
     private var measureFrom = SETTLE_SEC
@@ -70,32 +70,33 @@ class AnalysisActivity : Activity() {
         check = DeepBreathCheck(speaker, sound)
 
         val minutes = (SETTLE_SEC + store.analysisSeconds) / 60.0
-        val col = column()
-        col.addView(label("Come fare", 18f, true))
-        col.addView(label(
-            "1. Sdraiati sulla schiena.\n" +
-                "2. Appoggia il telefono sull'addome, sopra l'ombelico.\n" +
-                "3. Premi Avvia.\n" +
-                "4. Respira come fai sempre. Non devi cambiare niente.\n\n" +
-                "Dura circa ${fmt(minutes, 1)} minuti. Un suono ti dirà quando è finita.", 16f
-        ))
+        val col = screen()
+        col.addView(heading("Analisi del respiro"))
+        howTo = card().apply {
+            addView(label("Come fare", 18f, true))
+            addView(label(
+                "1. Sdraiati sulla schiena.\n" +
+                    "2. Appoggia il telefono sull'addome, sopra l'ombelico.\n" +
+                    "3. Premi Avvia.\n" +
+                    "4. Respira come fai sempre. Non devi cambiare niente.", 16f
+            ))
+            addView(muted("Dura circa ${fmt(minutes, 1)} minuti. Un suono ti dirà quando è finita.", 14f))
+        }
+        col.addView(howTo)
         startBtn = button("Avvia") { if (active()) finishMeasure(false) else begin() }
         col.addView(startBtn)
-        status = label("", 16f)
+        status = label("", 17f).apply { typeface = Fonts.light }
         col.addView(status)
-        chart = BreathChartView(this)
+        chart = BreathChartView(this).apply { heightRatio = 0.6 }
         col.addView(chart)
-        col.addView(label(
-            "Colori: azzurro inspirazione, giallo pausa dopo l'inspirazione, verde espirazione, " +
-                "lilla pausa dopo l'espirazione, grigio respiro scartato.", 12f
+        col.addView(muted(
+            "Azzurro inspirazione · giallo pausa dopo l'inspirazione · verde espirazione · " +
+                "lilla pausa dopo l'espirazione · grigio respiro scartato", 12f
         ))
-        live = label("", 15f)
+        live = label("", 16f).apply { typeface = Fonts.light }
         col.addView(live)
-        report = label("", 14f).apply { typeface = android.graphics.Typeface.MONOSPACE }
+        report = label("", 13f).apply { typeface = android.graphics.Typeface.MONOSPACE }
         col.addView(report)
-        saveBtn = button("Usa questi valori come partenza") { save() }.apply { visibility = View.GONE }
-        col.addView(saveBtn)
-        setContentView(ScrollView(this).apply { addView(col) })
 
         if (!rec.available) {
             status.text = "Questo telefono non ha l'accelerometro."
@@ -107,15 +108,15 @@ class AnalysisActivity : Activity() {
         duration = store.analysisSeconds.toDouble()
         lastSummary = null
         check.reset()
-        saveBtn.visibility = View.GONE
         report.text = ""
         live.text = ""
         rec.start()
         sound.start()
         state = State.SETTLE
+        howTo.visibility = View.GONE
         startBtn.text = "Interrompi"
-        status.text = "Mettiti comodo e respira come sempre."
-        speaker.say("Mettiti comodo e respira come sempre.")
+        status.text = Prompt.SETTLE.text
+        speaker.say(Prompt.SETTLE)
         handler.post(tick)
     }
 
@@ -123,7 +124,7 @@ class AnalysisActivity : Activity() {
         val t = rec.now()
         when (state) {
             State.SETTLE -> {
-                status.text = "Mettiti comodo e respira come sempre."
+                status.text = Prompt.SETTLE.text
                 if (t >= SETTLE_SEC) {
                     state = State.MEASURE
                     measureFrom = t
@@ -179,13 +180,14 @@ class AnalysisActivity : Activity() {
         state = State.DONE
         rec.stop()
         startBtn.text = "Ripeti"
+        howTo.visibility = View.VISIBLE
         if (prev == State.SETTLE) {
             status.text = "Interrotta prima dell'inizio della misura."
             sound.stop()
             return
         }
         sound.bell()
-        speaker.say(if (complete) "Finito. Grazie." else "Misura interrotta.")
+        speaker.say(if (complete) Prompt.ANALYSIS_DONE else Prompt.STOPPED)
         handler.postDelayed({ sound.stop() }, 3000)
 
         val a = analyze(measureFrom, if (prev == State.CHECK) check.inspDir else null)
@@ -212,21 +214,15 @@ class AnalysisActivity : Activity() {
         status.text = "Misura completata."
         live.text = liveText(s)
         report.text = reportText(s, a) + "\n\nFile salvati in ${dir.absolutePath}"
-        saveBtn.visibility = View.VISIBLE
-        if (s.validCycles >= 5 && s.quality >= 0.6) {
-            save()
-        } else {
-            saveBtn.text = "Usa comunque questi valori come partenza"
-            report.append("\n\nAttenzione: solo ${s.validCycles} respiri validi. I valori potrebbero non essere affidabili.")
+        // i valori dell'ultima prova diventano sempre la partenza del biofeedback
+        val reliable = s.validCycles >= 5 && s.quality >= 0.6
+        store.baseline = Baseline.from(s, lastOrientation, reliable)
+        report.append("\n\n✓ Il biofeedback partirà da ${fmt(s.rr)} atti/min.")
+        if (!reliable) {
+            report.append("\nAttenzione: solo ${s.validCycles} respiri validi. Se puoi, ripeti la prova.")
         }
     }
 
-    private fun save() {
-        val s = lastSummary ?: return
-        store.baseline = Baseline.from(s, lastOrientation)
-        saveBtn.visibility = View.GONE
-        report.append("\n\n✓ Salvati come valori di partenza per il biofeedback.")
-    }
 
     private fun row(name: String, st: Stat, d: Int = 2) =
         "%-6s %7s %7s %7s %6s%%\n".format(
