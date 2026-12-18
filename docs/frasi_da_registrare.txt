@@ -3,9 +3,9 @@ MOVEBREATH – FRASI DA REGISTRARE
 Una frase per file. Formato di ogni riga:  nome_file | frase da dire | quando si sente
 Il nome del file deve essere esattamente quello indicato (minuscole, trattino basso),
 seguito dall'estensione: .mp3 (preferito), .m4a, .ogg o .wav.
-Le sezioni 2 e 3 sono frasi NUOVE: oggi l'app non ha ancora la tua voce per queste.
-Durante prova e training, finché non le registri, l'app non le dice (niente voce sintetica mescolata alla tua).
-Nella scheda "Come funziona", con il pulsante Ascolta, i paragrafi non registrati sono letti dalla voce sintetica.
+Tutte le frasi delle sezioni 1, 2 e 3 sono registrate e incluse nell'app (assets/voce).
+Se in futuro aggiungiamo una frase e manca la registrazione, durante gli esercizi l'app non la dice
+(niente voce sintetica mescolata alla tua); in "Come funziona" la legge la voce sintetica.
 
 == 1. FRASI GIÀ REGISTRATE (già nell'app, da rifare solo se vuoi) ==
 comodo | Mettiti comodo e respira come sempre. | inizio della prova e del training
