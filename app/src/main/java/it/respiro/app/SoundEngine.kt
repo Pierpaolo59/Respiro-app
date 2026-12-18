@@ -11,9 +11,21 @@ import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.tanh
 
+/** Suoni guida tra cui scegliere: tutti salgono con l'inspirazione e scendono con l'espirazione. */
+enum class GuideSound(val key: String, val label: String, val hint: String) {
+    TONE("tono", "Tono morbido", "una nota che sale e scende"),
+    WAVE("onda", "Onda del mare", "un fruscio che arriva e si ritira, come un'onda"),
+    PAD("coro", "Accordo caldo", "un accordo che si apre e si chiude"),
+    BINAURAL("binaurale", "Binaurale (cuffie)", "due note poco diverse nelle due orecchie: solo con le cuffie");
+
+    companion object {
+        fun of(key: String) = values().firstOrNull { it.key == key } ?: TONE
+    }
+}
+
 /**
  * Sintesi audio in tempo reale, senza file audio:
- * - tono guida: un suono morbido che sale durante l'inspirazione, resta fermo nelle pause,
+ * - suono guida (a scelta, [GuideSound]): sale durante l'inspirazione, resta fermo nelle pause,
  *   scende durante l'espirazione;
  * - archi: accordi lenti con attacco e rilascio lunghi (nessun colpo, nessun campanello),
  *   usati come premio e come segnale di inizio/fine.
@@ -26,6 +38,7 @@ class SoundEngine {
     @Volatile private var guideMoving = false
     @Volatile private var guideOn = false
     @Volatile var volume = 0.8
+    @Volatile var guideSound = GuideSound.TONE
 
     /** Una nota d'archi: tre oscillatori leggermente scordati tra loro, con vibrato lento. */
     private class StringNote(
@@ -106,7 +119,7 @@ class SoundEngine {
     }
 
     private fun loop() {
-        val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT)
         val track = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -118,7 +131,7 @@ class SoundEngine {
                 AudioFormat.Builder()
                     .setSampleRate(rate)
                     .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                     .build()
             )
             .setBufferSizeInBytes(maxOf(minBuf, 4096))
@@ -137,7 +150,12 @@ class SoundEngine {
         for (i in 0 until tableSize) table[i] /= peak
 
         val block = 512
-        val out = ShortArray(block)
+        val out = ShortArray(block * 2) // stereo: sinistra, destra
+        var phaseR = 0.0
+        val pad = DoubleArray(3)
+        var noiseLp = 0.0
+        var noiseLp2 = 0.0
+        var seed = 12345L
         val active = ArrayList<StringNote>()
         var phase = 0.0
         var freq = 196.0
@@ -153,13 +171,52 @@ class SoundEngine {
             while (true) active.add(incoming.poll() ?: break)
             val targetF = 196.0 * 2.0.pow(guideLevel * 7.0 / 12.0) // da Sol3 a Re4
             val targetA = if (guideEnabled && guideOn) (if (guideMoving) 0.12 else 0.09) else 0.0
+            val kind = guideSound
+            val lvl = guideLevel
             val vol = volume
             for (i in 0 until block) {
                 freq += (targetF - freq) * smooth
                 amp += (targetA - amp) * smooth
-                phase += 2 * PI * freq * dt
-                if (phase > 2 * PI) phase -= 2 * PI
-                val guide = amp * (sin(phase) + 0.15 * sin(2 * phase))
+                var guideL: Double
+                var guideR: Double
+                when (kind) {
+                    GuideSound.TONE -> {
+                        phase += 2 * PI * freq * dt
+                        if (phase > 2 * PI) phase -= 2 * PI
+                        guideL = amp * (sin(phase) + 0.15 * sin(2 * phase)); guideR = guideL
+                    }
+                    GuideSound.WAVE -> {
+                        // rumore bianco filtrato: più forte e più chiaro mentre si inspira
+                        seed = seed * 6364136223846793005L + 1442695040888963407L
+                        val white = ((seed ushr 33).toDouble() / (1L shl 31)) - 1.0
+                        val cut = 1 - exp(-2 * PI * (250.0 + 1400.0 * lvl) / rate)
+                        noiseLp += (white - noiseLp) * cut
+                        noiseLp2 += (noiseLp - noiseLp2) * cut
+                        guideL = amp * (0.35 + 0.65 * lvl) * noiseLp2 * 4.0; guideR = guideL
+                    }
+                    GuideSound.PAD -> {
+                        // accordo (fondamentale, quinta, ottava) dal timbro d'archi che sale di un tono
+                        val base = 130.81 * 2.0.pow(lvl * 2.0 / 12.0)
+                        val ratios = doubleArrayOf(1.0, 1.5, 2.0)
+                        var v = 0.0
+                        for (k in 0 until 3) {
+                            pad[k] += base * ratios[k] * dt
+                            if (pad[k] >= 1) pad[k] -= 1.0
+                            v += table[(pad[k] * tableSize).toInt() and (tableSize - 1)]
+                        }
+                        guideL = amp * (0.45 + 0.55 * lvl) * v / 2.2; guideR = guideL
+                    }
+                    GuideSound.BINAURAL -> {
+                        // destra 6 Hz più alta della sinistra; altezza e volume seguono il respiro
+                        val f = 150.0 * 2.0.pow(lvl * 5.0 / 12.0)
+                        phase += 2 * PI * f * dt
+                        if (phase > 2 * PI) phase -= 2 * PI
+                        phaseR += 2 * PI * (f + 6.0) * dt
+                        if (phaseR > 2 * PI) phaseR -= 2 * PI
+                        val a = amp * (0.6 + 0.4 * lvl) * 1.2
+                        guideL = a * sin(phase); guideR = a * sin(phaseR)
+                    }
+                }
 
                 vib += 2 * PI * 5.0 * dt
                 if (vib > 2 * PI) vib -= 2 * PI
@@ -187,10 +244,11 @@ class SoundEngine {
                     nt.n++
                 }
                 lp += (str - lp) * lpA
-                out[i] = (tanh((guide + lp) * vol) * 30000).toInt().toShort()
+                out[2 * i] = (tanh((guideL + lp) * vol) * 30000).toInt().toShort()
+                out[2 * i + 1] = (tanh((guideR + lp) * vol) * 30000).toInt().toShort()
             }
             active.removeAll { it.delay <= 0 && it.n * dt > it.length }
-            track.write(out, 0, block)
+            track.write(out, 0, block * 2)
         }
         track.stop()
         track.release()
