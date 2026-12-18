@@ -115,7 +115,7 @@ class BiofeedbackActivity : Activity() {
             addView(startInfo)
             addView(button("Cambia il ritmo di partenza", primary = false) { editStart() })
             lastTestBtn = button("Usa i valori dell'ultima prova", primary = false) {
-                lastTest()?.let { baseline = it; store.baseline = it; refreshStart() }
+                lastTest()?.let { this@BiofeedbackActivity.baseline = it; store.baseline = it; refreshStart() }
             }
             addView(lastTestBtn)
             addView(screenHint())
