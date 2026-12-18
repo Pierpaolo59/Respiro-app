@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MoveBreath · schermo grande</title>
+<style>
+  :root { --text:#F3F6FA; --muted:#A0B6CC; --accent:#4FD1C5; --card:rgba(22,40,64,.6);
+          --you:#2FA197; --guide:#D27F35; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; }
+  body { background: linear-gradient(#0D1B2E, #1D3452); color: var(--text);
+         font-family: system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; overflow:hidden; }
+  .wrap { display:grid; grid-template-columns: 1fr 1fr; grid-template-rows: auto 1fr auto; gap: 2vh 3vw;
+          height:100vh; padding: 3vh 4vw; }
+  header { grid-column: 1 / 3; display:flex; align-items:center; gap: 1.2vw; }
+  header svg { width: 5vh; height: 5vh; }
+  header h1 { font-weight: 200; font-size: 4vh; margin:0; letter-spacing:.02em; }
+  header .mode { margin-left:auto; color: var(--muted); font-size: 2.6vh; font-weight:300; }
+  #circle { width:100%; height:100%; min-height: 0; }
+  .side { display:flex; flex-direction:column; justify-content:center; gap: 3vh; min-height:0; }
+  #status { font-size: 5vh; font-weight: 300; line-height:1.25; }
+  .values { display:flex; gap: 3vw; }
+  .value { background: var(--card); border-radius: 2.4vh; padding: 2vh 2.4vw; flex:1; text-align:center; }
+  .value b { display:block; font-size: 11vh; font-weight: 100; line-height:1.05; }
+  .value span { color: var(--muted); font-size: 2.4vh; }
+  #info { color: var(--muted); font-size: 2.8vh; font-weight:300; }
+  .bottom { grid-column: 1 / 3; background: var(--card); border-radius: 2.4vh; height: 26vh; position:relative; }
+  .bottom canvas { width:100%; height:100%; display:block; }
+  .legend { position:absolute; right: 2vw; top: 1.4vh; color: var(--muted); font-size: 2vh; }
+  .legend i { display:inline-block; width: 2.2vw; height: 0; border-top: 3px solid; vertical-align: middle; margin: 0 .5vw 0 1.4vw; }
+  #result { font-size: 4.4vh; font-weight:300; line-height:1.3; }
+  #big { font-size: 16vh; font-weight: 100; line-height:1; }
+  .hide { display:none !important; }
+  /* fine: niente cerchio, più spazio a frase e grafico */
+  body.done #circle { display:none; }
+  body.done .side { grid-column: 1 / 3; }
+  body.done .bottom { height: 42vh; }
+  header svg { width: 6vh; height: 6vh; }
+  #offline { position:fixed; bottom: 1vh; left: 50%; transform: translateX(-50%); color:#D27F35; font-size:2vh; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <svg viewBox="0 0 108 108" aria-hidden="true">
+      <circle cx="54" cy="54" r="23" fill="none" stroke="#4FD1C5" stroke-width="3"/>
+      <path d="M36,56 C42,46 48,46 54,54 S66,62 72,52" fill="none" stroke="#F3F6FA" stroke-width="3.5" stroke-linecap="round"/>
+    </svg>
+    <h1 id="title">MoveBreath</h1>
+    <div class="mode" id="mode"></div>
+  </header>
+  <canvas id="circle"></canvas>
+  <div class="side">
+    <div id="status">Collegamento al telefono…</div>
+    <div id="big" class="hide"></div>
+    <div class="values" id="values">
+      <div class="value"><b id="guide">–</b><span>guida, respiri al minuto</span></div>
+      <div class="value"><b id="you">–</b><span>tu, respiri al minuto</span></div>
+    </div>
+    <div id="info"></div>
+    <div id="result" class="hide"></div>
+  </div>
+  <div class="bottom">
+    <canvas id="trace"></canvas>
+    <div class="legend" id="legend"></div>
+  </div>
+</div>
+<div id="offline" class="hide">Il telefono non risponde: controlla che l'app sia aperta e sulla stessa rete Wi-Fi.</div>
+<script>
+const PH = { INHALE:"#6EC6FF", HOLD_IN:"#FFD27F", EXHALE:"#7EE0A1", HOLD_OUT:"#B9A6F5" };
+const $ = id => document.getElementById(id);
+let st = {}, tr = {}, traceSeq = -1, shownLevel = 0, color = [110,198,255], fails = 0;
+
+function hex(c){ return [1,3,5].map(i => parseInt(c.substr(i,2),16)); }
+function fit(cv){ const r = cv.getBoundingClientRect(), d = window.devicePixelRatio||1;
+  if (cv.width !== Math.round(r.width*d) || cv.height !== Math.round(r.height*d)) { cv.width = Math.round(r.width*d); cv.height = Math.round(r.height*d); }
+  const g = cv.getContext("2d"); g.setTransform(d,0,0,d,0,0); return [g, r.width, r.height]; }
+
+async function poll(){
+  try {
+    const r = await fetch("/stato", {cache:"no-store"}); st = await r.json(); fails = 0;
+    $("offline").classList.add("hide");
+    if (st.seq !== traceSeq) { const q = await fetch("/traccia", {cache:"no-store"}); tr = await q.json(); traceSeq = st.seq; drawTrace(); }
+    render();
+  } catch(e) { if (++fails > 10) $("offline").classList.remove("hide"); }
+  setTimeout(poll, 100);
+}
+
+function render(){
+  $("title").textContent = st.title || "MoveBreath";
+  $("mode").textContent = { prova:"Prova del respiro", training:"Training", fine:"Risultato", attesa:"In attesa" }[st.mode] || "";
+  $("status").textContent = st.status || "";
+  const done = st.mode === "fine";
+  if (document.body.classList.contains("done") !== done) { document.body.classList.toggle("done", done); setTimeout(drawTrace, 50); }
+  $("result").textContent = st.result || "";
+  $("result").classList.toggle("hide", !st.result);
+  $("big").textContent = st.big || ""; $("big").classList.toggle("hide", !st.big);
+  $("values").classList.toggle("hide", !(st.guide || st.you) || done);
+  $("guide").textContent = st.guide || "–"; $("you").textContent = st.you || "–";
+  $("guide").parentElement.classList.toggle("hide", !st.guide);
+  $("info").textContent = st.info || "";
+}
+
+function frame(){
+  const [g, w, h] = fit($("circle"));
+  g.clearRect(0,0,w,h);
+  const cx = w/2, cy = h/2, rMax = Math.min(w,h)*0.44, rMin = rMax*0.38;
+  g.lineWidth = 2; g.strokeStyle = "rgba(243,246,250,.2)";
+  g.beginPath(); g.arc(cx,cy,rMax,0,7); g.stroke();
+  g.beginPath(); g.arc(cx,cy,rMin,0,7); g.stroke();
+  if (st.phase) {
+    shownLevel += ((st.level||0) - shownLevel) * 0.35;
+    const target = hex(PH[st.phase] || "#6EC6FF");
+    color = color.map((c,i) => c + (target[i]-c)*0.08);
+    const col = `rgb(${color.map(Math.round).join(",")})`;
+    const r = rMin + (rMax-rMin)*shownLevel;
+    const halo = g.createRadialGradient(cx,cy,0,cx,cy,r*1.45);
+    halo.addColorStop(0, `rgba(${color.map(Math.round).join(",")},.45)`); halo.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = halo; g.beginPath(); g.arc(cx,cy,r*1.45,0,7); g.fill();
+    const fill = g.createRadialGradient(cx-r*.3,cy-r*.3,0,cx,cy,r*1.3);
+    fill.addColorStop(0,"#fff"); fill.addColorStop(1,col);
+    g.fillStyle = fill; g.beginPath(); g.arc(cx,cy,r,0,7); g.fill();
+    g.fillStyle = "#0E1C2E"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = `300 ${Math.round(rMin*0.42)}px system-ui, sans-serif`;
+    g.fillText(st.phaseLabel || "", cx, cy);
+  } else {
+    g.fillStyle = "#A0B6CC"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = `300 ${Math.round(rMin*0.22)}px system-ui, sans-serif`;
+    g.fillText(st.caption || "", cx, cy);
+  }
+  if (st.phase && st.caption) {
+    g.fillStyle = "#A0B6CC"; g.font = `300 ${Math.round(h*0.045)}px system-ui, sans-serif`;
+    g.fillText(st.caption, cx, h - h*0.03);
+  }
+  requestAnimationFrame(frame);
+}
+
+function drawTrace(){
+  const [g, w, h] = fit($("trace"));
+  g.clearRect(0,0,w,h);
+  $("legend").innerHTML = "";
+  if (tr.result) return drawResult(g, w, h, tr.result);
+  if (!tr.t || tr.t.length < 2) {
+    g.fillStyle = "#A0B6CC"; g.textAlign = "center"; g.font = `300 ${Math.round(h*0.12)}px system-ui, sans-serif`;
+    g.fillText("L'onda del respiro comparirà qui", w/2, h/2); return;
+  }
+  const win = tr.win || 40, X = t => t/win*w, Y = v => h*0.88 - v*h*0.76;
+  const bandCol = ["#6EC6FF","#FFD27F","#7EE0A1","#B9A6F5"];
+  g.globalAlpha = 0.22;
+  for (const c of (tr.cycles||[])) for (let k=0;k<4;k++) {
+    g.fillStyle = c[5] ? bandCol[k] : "#5A6473"; g.fillRect(X(c[k]),0,X(c[k+1])-X(c[k]),h);
+  }
+  g.globalAlpha = 1;
+  if (tr.gt && tr.gt.length > 1) {
+    g.setLineDash([12,9]); g.strokeStyle = "#4FD1C5"; g.lineWidth = 2; g.beginPath();
+    tr.gt.forEach((t,i) => i ? g.lineTo(X(t),Y(tr.gl[i])) : g.moveTo(X(t),Y(tr.gl[i]))); g.stroke(); g.setLineDash([]);
+  }
+  g.strokeStyle = "#F3F6FA"; g.lineWidth = 3; g.lineJoin = "round"; g.beginPath();
+  tr.t.forEach((t,i) => i ? g.lineTo(X(t),Y(tr.s[i])) : g.moveTo(X(t),Y(tr.s[i]))); g.stroke();
+  $("legend").innerHTML = tr.gt ? '<i style="border-color:#F3F6FA"></i>il tuo respiro<i style="border-color:#4FD1C5;border-top-style:dashed"></i>la guida'
+                                : '<i style="border-color:#F3F6FA"></i>il tuo respiro';
+}
+
+function drawResult(g, w, h, r){
+  const xs = r.x, all = r.guide.concat(r.you);
+  if (xs.length < 2) return;
+  let lo = Math.floor(Math.min(...all)) - 1, hi = Math.ceil(Math.max(...all)) + 1;
+  const L = w*0.07, R = w*0.97, T = h*0.16, B = h*0.78, x0 = xs[0], x1 = xs[xs.length-1] || 1;
+  const X = x => L + (x-x0)/((x1-x0)||1)*(R-L), Y = v => B - (v-lo)/(hi-lo)*(B-T);
+  g.font = `300 ${Math.round(Math.min(h*0.08, 22))}px system-ui, sans-serif`; g.fillStyle = "#A0B6CC"; g.textBaseline = "middle";
+  const step = Math.max(1, Math.round((hi-lo)/4));
+  for (let v = lo; v <= hi; v += step) {
+    g.strokeStyle = "rgba(160,182,204,.15)"; g.lineWidth = 1; g.beginPath(); g.moveTo(L,Y(v)); g.lineTo(R,Y(v)); g.stroke();
+    g.textAlign = "right"; g.fillText(String(v), L - 8, Y(v));
+  }
+  g.textAlign = "center"; g.textBaseline = "top";
+  g.fillText(`${x0.toFixed(0)} min`, L, B + 8); g.fillText(`${x1.toFixed(0)} min`, R - 20, B + 8);
+  // guida a gradini, tratteggiata
+  g.setLineDash([12,9]); g.strokeStyle = "#D27F35"; g.lineWidth = 3; g.beginPath();
+  xs.forEach((x,i) => { if (!i) g.moveTo(X(x),Y(r.guide[0])); else { g.lineTo(X(x),Y(r.guide[i-1])); g.lineTo(X(x),Y(r.guide[i])); } });
+  g.stroke(); g.setLineDash([]);
+  g.strokeStyle = "#2FA197"; g.lineWidth = 4; g.lineJoin = "round"; g.beginPath();
+  xs.forEach((x,i) => i ? g.lineTo(X(x),Y(r.you[i])) : g.moveTo(X(x),Y(r.you[i]))); g.stroke();
+  $("legend").innerHTML = '<i style="border-color:#D27F35;border-top-style:dashed"></i>guida<i style="border-color:#2FA197"></i>tu · respiri al minuto';
+}
+
+window.addEventListener("resize", drawTrace);
+poll(); requestAnimationFrame(frame);
+</script>
+</body>
+</html>

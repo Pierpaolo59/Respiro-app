@@ -91,6 +91,7 @@ class AnalysisActivity : Activity() {
                     "4. Respira come fai sempre. Non devi cambiare niente.", 16f
             ))
             addView(muted("Dura circa ${fmt(minutes, 1)} minuti. Un suono ti dirà quando è finita.", 14f))
+            addView(screenHint())
         }
         col.addView(howTo)
         startBtn = button("Avvia") { if (active()) finishMeasure(false) else begin() }
@@ -154,6 +155,8 @@ class AnalysisActivity : Activity() {
         startBtn.text = "Interrompi"
         status.text = Prompt.SETTLE.text
         speaker.say(Prompt.SETTLE)
+        Live.reset()
+        Live.publish("prova", TITLE, Prompt.SETTLE.text, caption = "Respira come sempre")
         handler.post(tick)
     }
 
@@ -162,9 +165,11 @@ class AnalysisActivity : Activity() {
         when (state) {
             State.SETTLE -> {
                 status.text = Prompt.SETTLE.text
+                Live.publish("prova", TITLE, Prompt.SETTLE.text, caption = "Respira come sempre")
                 if (t >= SETTLE_SEC) {
                     state = State.MEASURE
                     measureFrom = t
+                    speaker.say(Prompt.LISTEN)
                 }
             }
             State.MEASURE -> {
@@ -175,11 +180,14 @@ class AnalysisActivity : Activity() {
                 if (a != null) {
                     chart.setData(a.t, a.signal, a.cycles)
                     live.text = a.summary?.let { "Circa ${fmt(it.rr)} respiri al minuto" } ?: ""
+                    Live.publishTrace(a.t, a.signal, a.cycles, windowSec = 40.0)
                 }
+                Live.publish("prova", TITLE, status.text.toString(), caption = "Respira come sempre", info = live.text.toString())
                 if (el >= duration) endOfMeasure(t)
             }
             State.CHECK -> {
                 status.text = check.message
+                Live.publish("prova", TITLE, check.message)
                 if (check.update(t, rec)) finishMeasure(true)
             }
             else -> {}
@@ -227,7 +235,7 @@ class AnalysisActivity : Activity() {
             return
         }
         sound.bell()
-        speaker.say(if (complete) Prompt.ANALYSIS_DONE else Prompt.STOPPED)
+        val done = (if (complete) Prompt.ANALYSIS_DONE else Prompt.STOPPED).line()
         handler.postDelayed({ sound.stop() }, 3000)
 
         val a = analyze(measureFrom, if (prev == State.CHECK) check.inspDir else null)
@@ -249,6 +257,7 @@ class AnalysisActivity : Activity() {
                 "Non ho riconosciuto abbastanza respiri. Controlla che il telefono sia ben appoggiato sull'addome e ripeti la prova.",
                 reliable = false
             )
+            speaker.sayAll(listOf(done, Prompt.TEST_NONE.line()))
             return
         }
         lastOrientation = when {
@@ -274,6 +283,8 @@ class AnalysisActivity : Activity() {
             sb.append("\n\nLa prova ha raccolto pochi dati chiari: se vuoi un risultato più preciso, ripetila.")
         }
         showResult(s.rr, sb.toString(), reliable)
+        val clear = reliable && a.orientation.confident
+        speaker.sayAll(listOf(done, (if (clear) Prompt.TEST_OK else Prompt.TEST_REPEAT).line()))
     }
 
     /** Schermata finale: un numero, una frase semplice e le scelte. */
@@ -284,6 +295,10 @@ class AnalysisActivity : Activity() {
         resultCaption.visibility = resultValue.visibility
         resultValue.text = rr?.let { fmt(it) } ?: ""
         resultText.text = text
+        Live.publish(
+            "fine", TITLE, if (rr != null) "Respiri al minuto:" else "Prova finita.",
+            big = rr?.let { fmt(it) } ?: "", result = text
+        )
         // senza un risultato si può solo ripetere la prova o tornare indietro
         trainBtn.visibility = if (rr != null || store.baseline != null) View.VISIBLE else View.GONE
         statsBtn.visibility = if (rr != null) View.VISIBLE else View.GONE
@@ -341,5 +356,6 @@ class AnalysisActivity : Activity() {
 
     companion object {
         const val SETTLE_SEC = 30.0
+        const val TITLE = "Prova del respiro"
     }
 }

@@ -28,25 +28,50 @@ class HistoryActivity : Activity() {
             addView(label(summary(tests, sessions), 17f).apply { typeface = Fonts.light })
         })
 
-        // 2. respiro a riposo, prova dopo prova
-        if (tests.isNotEmpty()) {
-            col.addView(label("Il tuo respiro a riposo", 18f, true))
-            col.addView(muted("Una prova per punto. Più in basso = respiro più lento e calmo.", 13f))
-            val t0 = tests.first().date
-            col.addView(LineChartView(this).apply {
-                series = listOf(Series(
-                    "prove",
-                    tests.map { (it.date - t0) / dayMs }.toDoubleArray(),
-                    tests.map { it.rr }.toDoubleArray(),
-                    ChartColors.you
-                ))
-                yUnit = "resp/min"
-                xFormat = { dayText((t0 + it * dayMs).toLong()) }
-                tooltipX = { dateText((t0 + it * dayMs).toLong()) }
+        // 2. l'ultima prova, in parole semplici
+        tests.lastOrNull()?.let { b ->
+            col.addView(label("La tua ultima prova", 18f, true).apply { setPadding(0, dp(12), 0, 0) })
+            col.addView(card().apply {
+                addView(muted(dateText(b.date), 13f))
+                addView(label(fmt(b.rr), 48f).apply { typeface = Fonts.thin })
+                addView(muted("respiri al minuto: un respiro ogni ${fmt(60 / b.rr, 1)} secondi", 14f))
+                addView(label(
+                    "Inspiri per ${fmt(b.ti, 1)} s, poi una pausa di ${fmt(b.tp1, 1)} s.\n" +
+                        "Espiri per ${fmt(b.te, 1)} s, poi una pausa di ${fmt(b.tp2, 1)} s.\n" +
+                        "Respiri misurati: ${b.cycles}." +
+                        (if (!b.reliable) "\nPochi respiri chiari: se puoi, ripeti la prova." else ""), 15f
+                ).apply { typeface = Fonts.light; setPadding(0, dp(8), 0, 0) })
             })
         }
 
-        // 3. ogni training: da dove sei partito e dove sei arrivato
+        // 3. andamento prova dopo prova
+        if (tests.size >= 2) {
+            col.addView(label("Come cambia il tuo respiro, prova dopo prova", 18f, true).apply { setPadding(0, dp(16), 0, 0) })
+            col.addView(muted(
+                "Un punto per ogni prova, in ordine. Se la linea scende, a riposo respiri più lentamente: è il progresso che cerchiamo. " +
+                    "Tocca un punto per vedere la data.", 13f
+            ))
+            val xs = DoubleArray(tests.size) { (it + 1).toDouble() }
+            col.addView(LineChartView(this).apply {
+                series = listOf(Series("prove", xs, tests.map { it.rr }.toDoubleArray(), ChartColors.you))
+                yUnit = "resp/min"
+                xFormat = ::provaLabel
+                tooltipX = { x -> tests.getOrNull(x.toInt() - 1)?.let { "prova ${x.toInt()}, ${dateText(it.date)}" } ?: "" }
+            })
+            // durata di un respiro: inspirazione ed espirazione (con le pause), per vedere cosa si allunga
+            col.addView(muted("Quanto dura ogni respiro (secondi): più alto = respiro più lungo e lento.", 13f).apply { setPadding(0, dp(8), 0, 0) })
+            col.addView(LineChartView(this).apply {
+                series = listOf(
+                    Series("inspirazione", xs, tests.map { it.ti + it.tp1 }.toDoubleArray(), ChartColors.guide, dashed = true),
+                    Series("espirazione", xs, tests.map { it.te + it.tp2 }.toDoubleArray(), ChartColors.you)
+                )
+                yUnit = "s"
+                xFormat = ::provaLabel
+                tooltipX = { x -> tests.getOrNull(x.toInt() - 1)?.let { "prova ${x.toInt()}, ${dateText(it.date)}" } ?: "" }
+            })
+        }
+
+        // 4. ogni training: da dove sei partito e dove sei arrivato
         val done = sessions.filter { !it.isNull("endRr") }
         if (done.isNotEmpty()) {
             col.addView(label("I tuoi training", 18f, true).apply { setPadding(0, dp(16), 0, 0) })
@@ -67,7 +92,7 @@ class HistoryActivity : Activity() {
             })
         }
 
-        // 4. elenco con data e ora
+        // 5. elenco con data e ora
         col.addView(label("Elenco", 18f, true).apply { setPadding(0, dp(16), 0, 0) })
         col.addView(card().apply {
             val items = ArrayList<Pair<Long, String>>()
@@ -85,6 +110,10 @@ class HistoryActivity : Activity() {
         })
         col.addView(button("Torna alla pagina iniziale", primary = false) { finish() })
     }
+
+    /** Etichetta dell'asse: solo sui numeri interi (la metà tra due prove resta vuota). */
+    private fun provaLabel(x: Double): String =
+        if (abs(x - Math.round(x)) < 0.01) "prova ${Math.round(x)}" else ""
 
     private fun startOf(o: JSONObject) = o.optDouble("startRr", o.getDouble("baselineRr"))
 
