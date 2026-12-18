@@ -1,166 +1,225 @@
 package it.respiro.app
 
 import android.app.Activity
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
+import android.app.AlertDialog
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.WindowManager
-import android.widget.Button
-import android.widget.LinearLayout
+import android.provider.OpenableColumns
+import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
 import android.widget.TextView
-import kotlin.math.sqrt
+import android.widget.Toast
 
-class MainActivity : Activity(), SensorEventListener {
-
-    private val lock = Any()
-    private val ts = ArrayList<Double>()
-    private val xs = ArrayList<Double>()
-    private val calib = ArrayList<DoubleArray>()
-    private var g0: DoubleArray? = null
-    private var t0 = -1.0
-    private var running = false
-
-    private lateinit var sm: SensorManager
-    private var acc: Sensor? = null
-    private lateinit var button: Button
-    private lateinit var status: TextView
-    private lateinit var result: TextView
-
-    private val handler = Handler(Looper.getMainLooper())
-    private val tick = object : Runnable {
-        override fun run() {
-            update()
-            handler.postDelayed(this, 1000)
-        }
-    }
+class MainActivity : Activity() {
+    private lateinit var store: Store
+    private lateinit var speaker: Speaker
+    private lateinit var baselineText: TextView
+    private lateinit var historyText: TextView
+    private lateinit var voiceText: TextView
+    private lateinit var musicText: TextView
+    private lateinit var feedbackBtn: android.widget.Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        sm = getSystemService(SENSOR_SERVICE) as SensorManager
-        acc = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        store = Store(this)
+        speaker = Speaker(this)
+        val col = screen()
+        col.addView(heading("Respiro", 40f))
+        col.addView(muted(
+            "1. Prova: l'app ascolta il tuo respiro abituale. Tu respiri come sempre.\n" +
+                "2. Biofeedback: un suono ti guida a rallentare il respiro, poco alla volta. " +
+                "Quando ci riesci, senti la musica.", 15f
+        ))
+        col.addView(button("1 · Prova del respiro") { startActivity(Intent(this, AnalysisActivity::class.java)) })
+        feedbackBtn = button("2 · Biofeedback") { startActivity(Intent(this, BiofeedbackActivity::class.java)) }
+        col.addView(feedbackBtn)
 
-        button = Button(this)
-        button.text = "Avvia"
-        button.setOnClickListener { toggle() }
+        col.addView(card().apply {
+            addView(label("Valori di partenza", 18f, true))
+            baselineText = label("", 15f).apply { typeface = Fonts.light }
+            addView(baselineText)
+        })
 
-        status = TextView(this)
-        status.textSize = 15f
+        col.addView(card().apply {
+            addView(label("Guida", 18f, true))
+            addView(stepper("Durata della prova", store.analysisSeconds.toDouble(), 60.0, 300.0, 30.0,
+                { "${it.toInt()} s" }) { store.analysisSeconds = it.toInt() })
+            addView(stepper("Frequenza obiettivo", store.finalRr, 4.0, 12.0, 0.5,
+                { "${fmt(it)}/min" }) { store.finalRr = it })
+            addView(stepper("Rallentamento per livello", store.stepRr, 0.25, 1.0, 0.25,
+                { fmt(it, 2) }) { store.stepRr = it })
+            addView(stepper("Durata della sessione", store.sessionMinutes.toDouble(), 3.0, 30.0, 1.0,
+                { "${it.toInt()} min" }) { store.sessionMinutes = it.toInt() })
+            addView(checkBox("Tono guida durante il biofeedback", store.guideTone) { store.guideTone = it })
+        })
 
-        result = TextView(this)
-        result.textSize = 18f
-        result.setPadding(0, 24, 0, 0)
+        col.addView(card().apply {
+            addView(label("Voce", 18f, true))
+            addView(checkBox("Indicazioni vocali", store.voice) { store.voice = it })
+            voiceText = muted("", 14f)
+            addView(voiceText)
+            addView(button("Ascolta la voce", primary = false) { speaker.say(Prompt.TEST) })
+            addView(button("Scegli la voce di sintesi (di riserva)", primary = false) { pickVoice() })
+            addView(button("Usa frasi registrate da una cartella", primary = false) {
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER)
+            })
+            addView(button("Torna alla voce inclusa", primary = false) {
+                store.voiceFolder = ""
+                speaker.shutdown()
+                speaker = Speaker(this@MainActivity)
+                refreshVoice()
+            })
+            addView(muted(
+                "L'app usa già una voce registrata. Per usarne un'altra registra le frasi " +
+                    "e mettile in una cartella con questi nomi:\n" +
+                    Prompt.values().filter { it != Prompt.TEST }.joinToString("\n") { "${it.key} → \"${it.text}\"" } +
+                    "\n(formati mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse.", 12f
+            ))
+        })
 
-        val root = LinearLayout(this)
-        root.orientation = LinearLayout.VERTICAL
-        root.setPadding(40, 40, 40, 40)
-        root.addView(button)
-        root.addView(status)
-        root.addView(result)
-        setContentView(root)
-
-        status.text = if (acc == null) {
-            "Accelerometro non disponibile su questo telefono."
-        } else {
-            "Pronto. Appoggia il telefono sull'addome, da sdraiato, poi premi Avvia."
-        }
-    }
-
-    private fun toggle() {
-        val sensor = acc ?: return
-        if (running) stopMeasure() else startMeasure(sensor)
-    }
-
-    private fun startMeasure(sensor: Sensor) {
-        synchronized(lock) {
-            ts.clear()
-            xs.clear()
-            calib.clear()
-            g0 = null
-            t0 = -1.0
-            running = true
-        }
-        sm.registerListener(this, sensor, SensorManager.SENSOR_DELAY_GAME)
-        button.text = "Ferma"
-        status.text = "Calibrazione: tieni fermo il telefono per 2 secondi…"
-        handler.post(tick)
-    }
-
-    private fun stopMeasure() {
-        sm.unregisterListener(this)
-        synchronized(lock) { running = false }
-        handler.removeCallbacks(tick)
-        button.text = "Avvia"
-        status.text = "Misura fermata."
-    }
-
-    override fun onPause() {
-        super.onPause()
-        if (running) stopMeasure()
-    }
-
-    override fun onSensorChanged(event: SensorEvent) {
-        val t = event.timestamp * 1e-9
-        val v = doubleArrayOf(
-            event.values[0].toDouble(),
-            event.values[1].toDouble(),
-            event.values[2].toDouble()
-        )
-        synchronized(lock) {
-            if (!running) return
-            if (t0 < 0) t0 = t
-            val g = g0
-            if (g == null) {
-                // calibrazione: direzione della gravità nei primi 2 secondi
-                calib.add(v)
-                if (t - t0 >= 2.0) {
-                    g0 = DoubleArray(3) { i -> calib.map { it[i] }.average() }
-                    calib.clear()
+        col.addView(card().apply {
+            addView(label("Musica di premio", 18f, true))
+            musicText = muted("", 14f)
+            addView(musicText)
+            addView(button("Archi (integrati)", primary = false) {
+                store.rewardMode = "archi"; refreshMusic()
+            })
+            addView(button("Scegli un brano dal telefono", primary = false) {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "audio/*"
                 }
-                return
+                startActivityForResult(i, REQ_MUSIC)
+            })
+            addView(muted(
+                "Con un brano scelto, la musica cresce dolcemente quando respiri a ritmo con la guida " +
+                    "e sfuma quando ti fermi; ogni volta riprende da dove era rimasta.", 12f
+            ))
+        })
+
+        col.addView(card().apply {
+            addView(label("Ultime sessioni", 18f, true))
+            historyText = label("", 14f).apply { typeface = Fonts.light }
+            addView(historyText)
+        })
+        col.addView(muted("Dati di ogni registrazione (CSV): ${store.dir().absolutePath}", 11f))
+    }
+
+    private fun voiceLabel(v: Voice, i: Int): String {
+        val q = when {
+            v.quality >= Voice.QUALITY_VERY_HIGH -> "qualità molto alta"
+            v.quality >= Voice.QUALITY_HIGH -> "qualità alta"
+            else -> "qualità normale"
+        }
+        val net = if (v.isNetworkConnectionRequired) ", richiede internet" else ""
+        return "Voce ${i + 1} ($q$net)"
+    }
+
+    private fun pickVoice() {
+        val voices = speaker.italianVoices()
+        if (voices.isEmpty()) {
+            Toast.makeText(this, "Nessuna voce italiana installata. Installa i dati vocali italiani dalle impostazioni di sintesi vocale.", Toast.LENGTH_LONG).show()
+            runCatching { startActivity(Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA)) }
+            return
+        }
+        val names = voices.mapIndexed { i, v -> voiceLabel(v, i) }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Scegli la voce (si sente un esempio)")
+            .setItems(names) { _, which ->
+                store.voiceName = voices[which].name
+                speaker.chooseVoice(voices[which].name)
+                speaker.saySynth(Prompt.TEST)
+                refreshVoice()
             }
-            val gm = sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2])
-            val proj = (v[0] * g[0] + v[1] * g[1] + v[2] * g[2]) / gm - gm
-            ts.add(t)
-            xs.add(proj)
+            .show()
+    }
+
+    @Deprecated("API di Activity")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        runCatching {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        when (requestCode) {
+            REQ_FOLDER -> {
+                store.voiceFolder = uri.toString()
+                speaker.shutdown()
+                speaker = Speaker(this)
+                refreshVoice()
+            }
+            REQ_MUSIC -> {
+                store.rewardMode = "file"
+                store.rewardUri = uri.toString()
+                store.rewardName = displayName(uri)
+                refreshMusic()
+            }
         }
     }
 
-    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
-
-    private fun update() {
-        val pair = synchronized(lock) {
-            if (!running || g0 == null || ts.isEmpty()) {
-                null
-            } else {
-                val tEnd = ts.last()
-                while (ts.isNotEmpty() && ts[0] < tEnd - 90) {
-                    ts.removeAt(0)
-                    xs.removeAt(0)
-                }
-                val from = ts.indexOfFirst { it >= tEnd - 60 }.coerceAtLeast(0)
-                val tt = ts.subList(from, ts.size).toDoubleArray()
-                val xx = xs.subList(from, xs.size).toDoubleArray()
-                Pair(analyze(tt, xx), "campioni ${ts.size}, durata ${(tEnd - ts[0]).toInt()} s")
-            }
-        } ?: return
-
-        val sum = pair.first
-        status.text = "Misura in corso: ${pair.second}"
-        result.text = if (sum == null) {
-            "Servono almeno 2 respiri completi (circa 20 secondi)."
-        } else {
-            "Frequenza: ${"%.1f".format(sum.rr)} atti/min\n" +
-                "Inspirazione Ti: ${"%.2f".format(sum.ti)} s\n" +
-                "Pausa Tp1: ${"%.2f".format(sum.tp1)} s\n" +
-                "Espirazione Te: ${"%.2f".format(sum.te)} s\n" +
-                "Pausa Tp2: ${"%.2f".format(sum.tp2)} s\n" +
-                "I:E = 1 : ${"%.2f".format(sum.te / sum.ti)}\n" +
-                "Cicli validi: ${sum.cycles}"
+    private fun displayName(uri: Uri): String = runCatching {
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) else null
         }
+    }.getOrNull() ?: "brano scelto"
+
+    private fun refreshVoice() {
+        val rec = speaker.recordedCount()
+        val total = Prompt.values().size - 1
+        val inApp = speaker.bundledCount()
+        voiceText.text = when {
+            store.voiceFolder.isNotEmpty() -> "Frasi dalla tua cartella: $rec su $total. Le altre usano le registrazioni incluse."
+            inApp >= total -> "Voce registrata inclusa nell'app."
+            else -> "Voce registrata per $inApp frasi su $total; le altre con la voce di sintesi."
+        }
+    }
+
+    private fun refreshMusic() {
+        musicText.text = if (store.rewardMode == "file" && store.rewardUri.isNotEmpty()) {
+            "In uso: ${store.rewardName}"
+        } else {
+            "In uso: archi lenti integrati"
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshVoice()
+        refreshMusic()
+        val b = store.baseline
+        feedbackBtn.isEnabled = b != null
+        feedbackBtn.alpha = if (b != null) 1f else 0.4f
+        baselineText.text = if (b == null) {
+            "Nessuna prova ancora. Inizia dalla prova del respiro."
+        } else {
+            "Prova del ${dateText(b.date)}, ${b.cycles} respiri\n" +
+                "Frequenza ${fmt(b.rr)} atti/min (un respiro ogni ${fmt(60 / b.rr, 1)} s)\n" +
+                "Inspirazione ${fmt(b.ti, 1)} s · pausa ${fmt(b.tp1, 1)} s\n" +
+                "Espirazione ${fmt(b.te, 1)} s · pausa ${fmt(b.tp2, 1)} s" +
+                (if (!b.reliable) "\nPochi respiri validi: se puoi, ripeti la prova." else "") +
+                (if (b.orientation == "incerto") "\nInspirazione ed espirazione non distinte con certezza: ripeti la prova." else "")
+        }
+        val a = store.sessions()
+        historyText.text = if (a.length() == 0) "Nessuna sessione." else buildString {
+            for (i in a.length() - 1 downTo maxOf(0, a.length() - 5)) {
+                val o = a.getJSONObject(i)
+                val end = if (o.isNull("endRr")) "–" else fmt(o.getDouble("endRr"))
+                val start = fmt(o.optDouble("startRr", o.getDouble("baselineRr")))
+                append("${dateText(o.getLong("date"))}: da $start a $end atti/min, " +
+                    "a ritmo ${fmt(o.getDouble("onTargetPct"), 0)}%\n")
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        speaker.shutdown()
+    }
+
+    companion object {
+        const val REQ_FOLDER = 1
+        const val REQ_MUSIC = 2
     }
 }
