@@ -28,6 +28,9 @@ data class Baseline(
 ) {
     fun pattern() = BreathPattern(ti, tp1, te, tp2)
 
+    /** Valori impostati a mano invece che misurati con la prova. */
+    val manual get() = orientation == MANUAL
+
     fun toJson(): JSONObject = JSONObject()
         .put("date", date).put("rr", rr).put("ti", ti).put("tp1", tp1).put("te", te).put("tp2", tp2)
         .put("ttotCv", ttotCv).put("ie", ie).put("duty", duty).put("pauseIn", pauseIn).put("pauseOut", pauseOut)
@@ -39,6 +42,24 @@ data class Baseline(
             s.ttot.cv, s.ieRatio.median, s.duty.median, s.pauseInFraction, s.pauseOutFraction,
             s.validCycles, s.quality, orientation, reliable
         )
+
+        const val MANUAL = "manuale"
+
+        /**
+         * Valori di partenza scelti a mano: il ritmo [rr] e, per le fasi, le proporzioni
+         * dell'ultima prova [from] (o proporzioni tipiche se non c'è ancora una prova).
+         */
+        fun manual(rr: Double, from: Baseline?): Baseline {
+            val src = from?.pattern() ?: BreathPattern(1.7, 0.2, 2.3, 0.8)
+            val f = (60.0 / rr) / src.ttot
+            val p = BreathPattern(src.ti * f, src.tp1 * f, src.te * f, src.tp2 * f)
+            return Baseline(
+                System.currentTimeMillis(), rr, p.ti, p.tp1, p.te, p.tp2,
+                from?.ttotCv ?: 0.0, p.te / p.ti, p.ti / p.ttot,
+                from?.pauseIn ?: 0.0, from?.pauseOut ?: 0.0, from?.cycles ?: 0, from?.quality ?: 0.0,
+                MANUAL, true
+            )
+        }
 
         fun fromJson(o: JSONObject) = Baseline(
             o.getLong("date"), o.getDouble("rr"), o.getDouble("ti"), o.getDouble("tp1"), o.getDouble("te"),
@@ -67,6 +88,9 @@ class Store(private val ctx: Context) {
     var guideTone: Boolean
         get() = p.getBoolean("guideTone", true)
         set(v) = p.edit().putBoolean("guideTone", v).apply()
+    var bigScreen: Boolean
+        get() = p.getBoolean("bigScreen", false)
+        set(v) = p.edit().putBoolean("bigScreen", v).apply()
     var voice: Boolean
         get() = p.getBoolean("voice", true)
         set(v) = p.edit().putBoolean("voice", v).apply()
@@ -101,6 +125,23 @@ class Store(private val ctx: Context) {
         p.edit().putString("sessions", a.toString()).apply()
     }
 
+    /** Storico delle prove del respiro (valori di partenza di ogni prova). */
+    fun addTest(b: Baseline) {
+        val a = runCatching { JSONArray(p.getString("tests", "[]")) }.getOrDefault(JSONArray())
+        a.put(b.toJson())
+        while (a.length() > 200) a.remove(0)
+        p.edit().putString("tests", a.toString()).apply()
+    }
+
+    fun tests(): List<Baseline> {
+        val a = runCatching { JSONArray(p.getString("tests", "[]")) }.getOrDefault(JSONArray())
+        val out = ArrayList<Baseline>()
+        for (i in 0 until a.length()) runCatching { out.add(Baseline.fromJson(a.getJSONObject(i))) }
+        // prove fatte prima dello storico: c'è almeno l'ultima
+        if (out.isEmpty()) baseline?.takeIf { !it.manual }?.let { out.add(it) }
+        return out.sortedBy { it.date }
+    }
+
     fun sessions(): JSONArray = runCatching { JSONArray(p.getString("sessions", "[]")) }.getOrDefault(JSONArray())
 
     fun dir(): File = (ctx.getExternalFilesDir(null) ?: ctx.filesDir).also { it.mkdirs() }
@@ -122,4 +163,5 @@ class Store(private val ctx: Context) {
 }
 
 fun fmt(v: Double, d: Int = 1): String = "%.${d}f".format(v)
+fun dayText(ms: Long): String = SimpleDateFormat("d/M", Locale.ITALIAN).format(Date(ms))
 fun dateText(ms: Long): String = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.ITALIAN).format(Date(ms))

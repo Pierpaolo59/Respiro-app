@@ -39,16 +39,40 @@ class PacerTest {
         assertTrue(CoachEventType.REDUCTION in types)
     }
 
-    @Test fun coachEasesWhenTooFast() {
+    /** Strategia prudente: se la persona respira più veloce, la guida non accelera mai. */
+    @Test fun coachNeverSpeedsUp() {
         val coach = Coach(CoachConfig(baselineRr = 12.0, startRr = 12.0, finalRr = 6.0, minSecondsPerLevel = 0.0))
         coach.start(0.0)
         var t = 0.0
         repeat(4) { t += 5.0; coach.onBreath(5.0, t) }
         assertEquals(11.5, coach.level, 1e-9)
-        val ev = ArrayList<CoachEventType>()
-        repeat(6) { t += 3.0; ev += coach.onBreath(3.0, t).map { it.type } }
-        assertTrue(CoachEventType.EASE in ev)
-        assertEquals(12.0, coach.level, 1e-9)
+        repeat(20) { t += 3.0; coach.onBreath(3.0, t) } // 20 atti/min, molto più veloce
+        assertEquals(11.5, coach.level, 1e-9)
+    }
+
+    /** Se la persona è già più lenta della guida, la guida la segue (al massimo 1 atto/min per volta). */
+    @Test fun coachFollowsSlowerBreathing() {
+        val coach = Coach(CoachConfig(baselineRr = 12.0, startRr = 12.0, finalRr = 6.0))
+        coach.start(0.0)
+        var t = 0.0
+        val types = ArrayList<CoachEventType>()
+        repeat(3) { t += 6.0; types += coach.onBreath(6.0, t).map { it.type } } // 10 atti/min
+        assertTrue(CoachEventType.FOLLOW in types)
+        assertEquals(11.0, coach.level, 1e-9) // scende di 1, non direttamente a 10
+        repeat(3) { t += 6.0; coach.onBreath(6.0, t) }
+        assertEquals(10.0, coach.level, 1e-9) // ora ha raggiunto il ritmo della persona
+        repeat(3) { t += 6.0; coach.onBreath(6.0, t) }
+        assertEquals(10.0, coach.level, 1e-9) // non scende oltre il ritmo misurato
+    }
+
+    @Test fun coachFollowNeverBelowFinal() {
+        val coach = Coach(CoachConfig(baselineRr = 7.0, startRr = 7.0, finalRr = 6.5))
+        coach.start(0.0)
+        var t = 0.0
+        val types = ArrayList<CoachEventType>()
+        repeat(3) { t += 12.0; types += coach.onBreath(12.0, t).map { it.type } } // 5 atti/min
+        assertEquals(6.5, coach.level, 1e-9)
+        assertTrue(CoachEventType.FINAL_REACHED in types)
     }
 
     /** La guida deve partire esattamente alla frequenza misurata nella prova (es. 9 atti/min). */

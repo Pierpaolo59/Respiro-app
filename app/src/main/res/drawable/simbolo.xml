@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Il simbolo in uso (icona e intestazione). Per cambiarlo: simbolo_a, simbolo_b o simbolo_c. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/simbolo_a" android:inset="0dp" />

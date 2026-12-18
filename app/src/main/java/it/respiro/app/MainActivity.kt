@@ -15,25 +15,43 @@ class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var speaker: Speaker
     private lateinit var baselineText: TextView
-    private lateinit var historyText: TextView
     private lateinit var voiceText: TextView
     private lateinit var musicText: TextView
     private lateinit var feedbackBtn: android.widget.Button
+    private lateinit var screenText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
         speaker = Speaker(this)
         val col = screen()
-        col.addView(heading("Respiro", 40f))
+        // nome dell'app con il simbolo di calma accanto
+        col.addView(android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(android.widget.ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.simbolo)
+                layoutParams = android.widget.LinearLayout.LayoutParams(dp(64), dp(64))
+            })
+            addView(heading("MoveBreath", 38f))
+        })
         col.addView(muted(
             "1. Prova: l'app ascolta il tuo respiro abituale. Tu respiri come sempre.\n" +
                 "2. Biofeedback: un suono ti guida a rallentare il respiro, poco alla volta. " +
                 "Quando ci riesci, senti la musica.", 15f
         ))
+        col.addView(button("Come funziona", primary = false) { startActivity(Intent(this, HowToActivity::class.java)) })
         col.addView(button("1 · Prova del respiro") { startActivity(Intent(this, AnalysisActivity::class.java)) })
         feedbackBtn = button("2 · Biofeedback") { startActivity(Intent(this, BiofeedbackActivity::class.java)) }
         col.addView(feedbackBtn)
+        col.addView(button("3 · I tuoi progressi", primary = false) {
+            startActivity(Intent(this, HistoryActivity::class.java))
+        })
+        col.addView(button("Schermo grande (PC, tablet o TV)", primary = false) {
+            startActivity(Intent(this, ScreenActivity::class.java))
+        })
+        screenText = muted("", 14f).apply { gravity = android.view.Gravity.CENTER }
+        col.addView(screenText)
 
         col.addView(card().apply {
             addView(label("Valori di partenza", 18f, true))
@@ -72,9 +90,8 @@ class MainActivity : Activity() {
             })
             addView(muted(
                 "L'app usa già una voce registrata. Per usarne un'altra registra le frasi " +
-                    "e mettile in una cartella con questi nomi:\n" +
-                    Prompt.values().filter { it != Prompt.TEST }.joinToString("\n") { "${it.key} → \"${it.text}\"" } +
-                    "\n(formati mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse.", 12f
+                    "(una per file, con il nome indicato nell'elenco delle frasi) e mettile in una cartella " +
+                    "(formati mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse o la voce di sintesi.", 12f
             ))
         })
 
@@ -98,11 +115,6 @@ class MainActivity : Activity() {
             ))
         })
 
-        col.addView(card().apply {
-            addView(label("Ultime sessioni", 18f, true))
-            historyText = label("", 14f).apply { typeface = Fonts.light }
-            addView(historyText)
-        })
         col.addView(muted("Dati di ogni registrazione (CSV): ${store.dir().absolutePath}", 11f))
     }
 
@@ -167,7 +179,7 @@ class MainActivity : Activity() {
 
     private fun refreshVoice() {
         val rec = speaker.recordedCount()
-        val total = Prompt.values().size - 1
+        val total = allLines().size - 1
         val inApp = speaker.bundledCount()
         voiceText.text = when {
             store.voiceFolder.isNotEmpty() -> "Frasi dalla tua cartella: $rec su $total. Le altre usano le registrazioni incluse."
@@ -184,15 +196,26 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshScreen() {
+        if (!store.bigScreen) {
+            screenText.text = ""
+            return
+        }
+        screenText.text = bigScreenStatus(this)
+    }
+
     override fun onResume() {
         super.onResume()
+        if (store.bigScreen) BigScreen.start(this)
+        refreshScreen()
+        Live.home()
         refreshVoice()
         refreshMusic()
         val b = store.baseline
-        feedbackBtn.isEnabled = b != null
-        feedbackBtn.alpha = if (b != null) 1f else 0.4f
         baselineText.text = if (b == null) {
-            "Nessuna prova ancora. Inizia dalla prova del respiro."
+            "Nessuna prova ancora. Puoi iniziare dalla prova del respiro, oppure andare subito al biofeedback e scegliere a mano il ritmo di partenza."
+        } else if (b.manual) {
+            "Ritmo di partenza scelto a mano: ${fmt(b.rr)} respiri al minuto. Si cambia nella schermata del biofeedback."
         } else {
             "Prova del ${dateText(b.date)}, ${b.cycles} respiri\n" +
                 "Frequenza ${fmt(b.rr)} atti/min (un respiro ogni ${fmt(60 / b.rr, 1)} s)\n" +
@@ -200,16 +223,6 @@ class MainActivity : Activity() {
                 "Espirazione ${fmt(b.te, 1)} s · pausa ${fmt(b.tp2, 1)} s" +
                 (if (!b.reliable) "\nPochi respiri validi: se puoi, ripeti la prova." else "") +
                 (if (b.orientation == "incerto") "\nInspirazione ed espirazione non distinte con certezza: ripeti la prova." else "")
-        }
-        val a = store.sessions()
-        historyText.text = if (a.length() == 0) "Nessuna sessione." else buildString {
-            for (i in a.length() - 1 downTo maxOf(0, a.length() - 5)) {
-                val o = a.getJSONObject(i)
-                val end = if (o.isNull("endRr")) "–" else fmt(o.getDouble("endRr"))
-                val start = fmt(o.optDouble("startRr", o.getDouble("baselineRr")))
-                append("${dateText(o.getLong("date"))}: da $start a $end atti/min, " +
-                    "a ritmo ${fmt(o.getDouble("onTargetPct"), 0)}%\n")
-            }
         }
     }
 

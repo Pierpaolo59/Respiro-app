@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simbolo B: fiore di loto (quiete) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M54,34 C61,42 61,56 54,66 C47,56 47,42 54,34 Z" android:fillColor="#FF4FD1C5" />
+    <path android:pathData="M54,66 C44,64 36,56 35,46 C44,47 51,54 54,66 Z" android:fillColor="#B34FD1C5" />
+    <path android:pathData="M54,66 C64,64 72,56 73,46 C64,47 57,54 54,66 Z" android:fillColor="#B34FD1C5" />
+    <path android:pathData="M38,72 Q54,76 70,72" android:strokeColor="#CCF3F6FA" android:strokeWidth="2.5"
+        android:strokeLineCap="round" android:fillColor="#00000000" />
+</vector>

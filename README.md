@@ -1,4 +1,4 @@
-# Respiro
+# MoveBreath
 
 App Android che misura il respiro con l'accelerometro del telefono appoggiato sull'addome
 e guida l'utente, con un biofeedback sonoro, a rallentare gradualmente la frequenza respiratoria.
@@ -66,8 +66,11 @@ respiratoria o un pneumotacografo) resta da fare.
   all'espirazione, 30% all'inspirazione, 15% alla pausa dopo l'espirazione e 5% alla pausa dopo l'inspirazione.
 - Un cambio di frequenza viene applicato solo all'inizio del respiro successivo.
 - Un respiro è "a ritmo" se dura almeno il 90% di quello della guida. Dopo 4 respiri a ritmo di fila
-  (e almeno 45 s allo stesso livello) la guida rallenta di un passo. Se per 6 respiri di fila
-  l'utente resta molto più veloce, la guida torna indietro di un passo.
+  (e almeno 45 s allo stesso livello) la guida rallenta di un passo. 
+- **Strategia prudente, solo riduzione**: se per 3 respiri di fila la persona respira già più lenta
+  della guida (almeno il 10%), la guida la segue e rallenta fino al suo ritmo, al massimo di 1 atto/min
+  per volta e mai sotto l'obiettivo. Se la persona respira più veloce, la guida non accelera mai:
+  resta al suo ritmo e aspetta.
 - **Partenza**: la guida parte dalla frequenza dell'ultima prova (salvata sempre, anche se con pochi
   respiri validi, con un avviso). Nei 30 s di ambientamento l'app ascolta il respiro: se in quel
   momento è già più lento della prova, la guida parte da lì. Non parte mai più veloce.
@@ -84,8 +87,8 @@ respiratoria o un pneumotacografo) resta da fare.
 
 - L'app include una voce registrata (`app/src/main/assets/voce/<frase>.mp3`), usata per impostazione predefinita.
 - Si può sostituire con registrazioni proprie scegliendo una cartella: ogni file ha il nome della frase
-  (`comodo`, `respiro_profondo`, `fine_analisi`, `interrotto`, `segui`, `rallentiamo`, `obiettivo`,
-  `piu_veloce`, `fine_sessione`, `prova`; mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse.
+  (elenco completo in `docs/frasi_da_registrare.txt`; mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse.
+  Per aggiungerle all'app basta copiarle in `assets/voce/<nome>.mp3`.
 - Se una registrazione manca o non si apre, quella frase viene detta dalla sintesi vocale
   (la voce italiana di qualità più alta installata, oppure quella scelta nelle impostazioni).
 
@@ -98,3 +101,25 @@ Ogni registrazione salva in `Android/data/it.respiro.app/files/` tre CSV: dati g
 
 GitHub Actions esegue i test e produce l'APK di debug (artefatto `respiro-debug-apk`).
 In locale: `gradle testDebugUnitTest assembleDebug`.
+
+## Progressi
+
+La scheda "I tuoi progressi" raccoglie, con data e ora, ogni prova del respiro e ogni training.
+Una frase riassume se il respiro a riposo è diventato più lento; due grafici mostrano il ritmo a
+riposo prova dopo prova e, per ogni training, il ritmo all'inizio e alla fine. Alla fine di ogni
+training un grafico mostra il ritmo della persona e quello della guida minuto per minuto.
+
+## Icona
+
+Il simbolo è in `app/src/main/res/drawable/simbolo.xml`, che punta a una delle tre proposte
+(`simbolo_a` onda nel cerchio, `simbolo_b` fiore di loto, `simbolo_c` cerchi sull'acqua).
+
+## Come funziona
+
+La scheda "Come funziona" (`HowToActivity.kt`) spiega in parole semplici a cosa serve l'app, come funziona e come si usa. Il pulsante "Ascolta" la legge ad alta voce, un paragrafo alla volta (registrazioni `cf_01` … `cf_14`, altrimenti voce di sintesi); toccando un paragrafo la lettura parte da lì.
+
+## Schermo grande e uso a occhi chiusi
+
+- **Schermo grande** (`BigScreen.kt`, `ScreenActivity.kt`, `assets/schermo/index.html`): dal pulsante "Schermo grande" della pagina iniziale (istruzioni passo per passo e cosa fare se non si apre), il telefono avvia un piccolo server web (porta 8080) e mostra l'indirizzo da scrivere nel browser di un PC, tablet o TV sulla stessa rete Wi-Fi (va bene anche l'hotspot del telefono). La pagina mostra in grande il cerchio della guida, la frase del momento, guida e respiro in respiri al minuto, l'onda del respiro con le fasi e, alla fine, il risultato con il grafico guida/tu. Nessun dato esce dalla rete di casa.
+- **Training senza rifare la prova**: il biofeedback parte dall'ultima prova; il ritmo di partenza si può cambiare a mano (le fasi seguono le proporzioni dell'ultima prova). Senza nessuna prova parte da 12 respiri/min, modificabile.
+- **A voce**: le frasi nuove non ancora registrate non usano la voce sintetica durante gli esercizi (solo in "Come funziona"). oltre alle indicazioni di prima, l'app spiega la guida durante l'ambientamento, dice quando inizia la misura, "Sei a metà", "Ultimo minuto" e, alla fine, il risultato della prova o del training in una frase.

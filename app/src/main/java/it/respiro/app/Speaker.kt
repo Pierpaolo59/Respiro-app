@@ -4,8 +4,11 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.provider.DocumentsContract
 import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
 import java.util.Locale
 
@@ -18,10 +21,29 @@ enum class Prompt(val key: String, val text: String) {
     FOLLOW("segui", "Segui il suono."),
     SLOWER("rallentiamo", "Bene. Rallentiamo un poco."),
     GOAL("obiettivo", "Obiettivo raggiunto. Continua così."),
-    EASE("piu_veloce", "Va bene così. Torniamo un po' più veloci."),
     SESSION_DONE("fine_sessione", "Finito. Ottimo lavoro."),
-    TEST("prova", "Ciao. Questa è la voce che ti guiderà.")
+    TEST("prova", "Ciao. Questa è la voce che ti guiderà."),
+    // per usare l'app senza guardare lo schermo
+    LISTEN("ascolto", "Ora ascolto il tuo respiro. Continua a respirare come sempre."),
+    GUIDE_HOWTO("spiega_guida", "Quando il suono sale, inspira. Quando scende, espira. Quando resta fermo, fai una pausa."),
+    HALF("meta", "Sei a metà."),
+    LAST_MINUTE("ultimo_minuto", "Ultimo minuto."),
+    TEST_OK("esito_prova", "La prova è fatta. Il training partirà dal tuo ritmo di oggi."),
+    TEST_REPEAT("esito_prova_ripeti", "Ho raccolto pochi dati chiari. Se puoi, ripeti la prova."),
+    TEST_NONE("esito_prova_nulla", "Non ho riconosciuto abbastanza respiri. Controlla che il telefono sia appoggiato bene sull'addome e ripeti la prova."),
+    RESULT_CALMER("esito_calmo", "Il tuo respiro si è calmato. Ben fatto."),
+    RESULT_STABLE("esito_stabile", "Il tuo ritmo è rimasto stabile."),
+    RESULT_FASTER("esito_veloce", "Oggi il respiro è rimasto un po' veloce. Va bene così: conta la costanza."),
+    RESULT_SHORT("esito_breve", "Il training è stato breve. La prossima volta prova a restare qualche minuto in più.");
+
+    fun line() = Line(key, text)
 }
+
+/** Una frase da dire: [key] è il nome del file audio (senza estensione). */
+data class Line(val key: String, val text: String)
+
+/** Tutte le frasi che l'app può dire, per contare le registrazioni. */
+fun allLines(): List<Line> = Prompt.values().map { it.line() } + HowTo.lines()
 
 /**
  * Indicazioni vocali, in ordine di priorità:
@@ -33,6 +55,9 @@ enum class Prompt(val key: String, val text: String) {
  */
 class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
     private val store = Store(ctx)
+    private val main = Handler(Looper.getMainLooper())
+    private val pending = HashMap<String, () -> Unit>()
+    private var gen = 0
     private val tts = TextToSpeech(ctx.applicationContext, this)
     private var ready = false
     private var player: MediaPlayer? = null
@@ -53,6 +78,17 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
         chooseVoice(store.voiceName)
         tts.setSpeechRate(0.85f)
         tts.setPitch(0.95f)
+        tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+            override fun onStart(id: String?) {}
+            override fun onDone(id: String?) = finished(id)
+            @Deprecated("API di TextToSpeech")
+            override fun onError(id: String?) = finished(id)
+        })
+    }
+
+    private fun finished(id: String?) {
+        val cb = synchronized(pending) { pending.remove(id ?: return) } ?: return
+        main.post(cb)
     }
 
     /** Voci italiane installate, dalla più naturale. */
@@ -93,23 +129,61 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
     }
 
     /** Quante frasi hanno una registrazione propria. */
-    fun recordedCount(): Int = Prompt.values().count { recorded.containsKey(it.key) }
+    fun recordedCount(): Int = allLines().count { recorded.containsKey(it.key) }
 
     /** Quante frasi hanno una registrazione inclusa nell'app. */
-    fun bundledCount(): Int = Prompt.values().count { bundled.contains(it.key) }
+    fun bundledCount(): Int = allLines().count { bundled.contains(it.key) }
 
     fun say(p: Prompt) {
         if (!enabled) return
-        recorded[p.key]?.let { uri -> if (play { setDataSource(ctx.applicationContext, uri) }) return }
-        if (bundled.contains(p.key)) {
-            val ok = play {
-                ctx.assets.openFd("voce/${p.key}.mp3").use { fd ->
+        gen++
+        speak(p.line(), null, synthOk())
+    }
+
+    /**
+     * Durante gli esercizi la voce di sintesi si usa solo se non c'è nessuna voce registrata:
+     * mescolare due voci disorienta. Una frase non ancora registrata resta scritta sullo schermo.
+     */
+    private fun synthOk() = recorded.isEmpty() && bundled.isEmpty()
+
+    /**
+     * Dice le frasi una dopo l'altra, con una breve pausa tra l'una e l'altra.
+     * [onLine] riceve l'indice della frase che inizia; [onEnd] arriva alla fine (non se interrotta).
+     */
+    fun sayAll(lines: List<Line>, synth: Boolean = synthOk(), onLine: (Int) -> Unit = {}, onEnd: () -> Unit = {}) {
+        if (!enabled) return
+        val my = ++gen
+        fun next(i: Int) {
+            if (my != gen) return
+            if (i >= lines.size) { onEnd(); return }
+            onLine(i)
+            speak(lines[i], { main.postDelayed({ next(i + 1) }, GAP_MS) }, synth)
+        }
+        next(0)
+    }
+
+    /** Ferma la voce e la lettura in corso. */
+    fun stop() {
+        gen++
+        player?.release(); player = null
+        synchronized(pending) { pending.clear() }
+        if (ready) tts.stop()
+    }
+
+    private fun speak(l: Line, onDone: (() -> Unit)?, synth: Boolean) {
+        recorded[l.key]?.let { uri -> if (play(onDone) { setDataSource(ctx.applicationContext, uri) }) return }
+        if (bundled.contains(l.key)) {
+            val ok = play(onDone) {
+                ctx.assets.openFd("voce/${l.key}.mp3").use { fd ->
                     setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
                 }
             }
             if (ok) return
         }
-        if (ready) tts.speak(p.text, TextToSpeech.QUEUE_FLUSH, null, p.key)
+        if (!ready || !synth) { onDone?.let { main.postDelayed(it, if (synth) 1500 else 0) }; return }
+        val id = "${l.key}#${System.nanoTime()}"
+        if (onDone != null) synchronized(pending) { pending[id] = onDone }
+        tts.speak(l.text, TextToSpeech.QUEUE_FLUSH, null, id)
     }
 
     /** Solo la voce di sintesi (per provare la voce di riserva). */
@@ -119,7 +193,7 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
     }
 
     /** Riproduce una registrazione; false se non si riesce ad aprirla (si userà la sintesi). */
-    private fun play(source: MediaPlayer.() -> Unit): Boolean = runCatching {
+    private fun play(onDone: (() -> Unit)? = null, source: MediaPlayer.() -> Unit): Boolean = runCatching {
         player?.release()
         player = null
         if (ready) tts.stop()
@@ -132,11 +206,17 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
             )
             source()
             prepare()
+            if (onDone != null) setOnCompletionListener { onDone() }
             start()
         }
     }.onFailure { player?.release(); player = null }.isSuccess
 
+    companion object {
+        const val GAP_MS = 700L
+    }
+
     fun shutdown() {
+        gen++
         player?.release()
         tts.stop()
         tts.shutdown()
