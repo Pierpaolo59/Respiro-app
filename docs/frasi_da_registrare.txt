@@ -1,0 +1,57 @@
+MOVEBREATH – FRASI DA REGISTRARE
+
+Una frase per file. Formato di ogni riga:  nome_file | frase da dire | quando si sente
+Il nome del file deve essere esattamente quello indicato (minuscole, trattino basso),
+seguito dall'estensione: .mp3 (preferito), .m4a, .ogg o .wav.
+Le frasi senza registrazione vengono dette dalla voce di sintesi.
+
+== 1. FRASI GIÀ REGISTRATE (già nell'app, da rifare solo se vuoi) ==
+comodo | Mettiti comodo e respira come sempre. | inizio della prova e del training
+respiro_profondo | Ultima cosa: fai un respiro profondo. | fine della prova, solo se serve
+fine_analisi | Finito. Grazie. | fine della prova
+interrotto | Misura interrotta. | se premi Interrompi o Termina
+segui | Segui il suono. | quando parte la guida del training
+rallentiamo | Bene. Rallentiamo un poco. | quando la guida rallenta
+obiettivo | Obiettivo raggiunto. Continua così. | quando arrivi alla frequenza obiettivo
+fine_sessione | Finito. Ottimo lavoro. | fine del training
+prova | Ciao. Questa è la voce che ti guiderà. | esempio, quando provi la voce (facoltativa)
+
+== 2. FRASI NUOVE: GUIDA A VOCE DURANTE GLI ESERCIZI (per usare l'app a occhi chiusi) ==
+ascolto | Ora ascolto il tuo respiro. Continua a respirare come sempre. | prova: finito l'ambientamento, inizia la misura
+spiega_guida | Quando il suono sale, inspira. Quando scende, espira. Quando resta fermo, fai una pausa. | training: durante l'ambientamento, prima che parta la guida
+meta | Sei a metà. | training: a metà sessione (sessioni di almeno 4 minuti)
+ultimo_minuto | Ultimo minuto. | training: un minuto alla fine
+esito_prova | La prova è fatta. Il training partirà dal tuo ritmo di oggi. | fine della prova, dopo "Finito. Grazie."
+esito_prova_ripeti | Ho raccolto pochi dati chiari. Se puoi, ripeti la prova. | fine della prova, se i dati sono pochi o incerti
+esito_prova_nulla | Non ho riconosciuto abbastanza respiri. Controlla che il telefono sia appoggiato bene sull'addome e ripeti la prova. | fine della prova, se non ha riconosciuto i respiri
+esito_calmo | Il tuo respiro si è calmato. Ben fatto. | fine del training, se il respiro è rallentato
+esito_stabile | Il tuo ritmo è rimasto stabile. | fine del training, se il ritmo è rimasto uguale
+esito_veloce | Oggi il respiro è rimasto un po' veloce. Va bene così: conta la costanza. | fine del training, se il respiro è diventato più veloce
+esito_breve | Il training è stato breve. La prossima volta prova a restare qualche minuto in più. | fine del training, se è durato troppo poco
+
+== 3. FRASI NUOVE: SCHEDA "COME FUNZIONA" (lette con il pulsante Ascolta, in quest'ordine) ==
+cf_01 | MoveBreath ti aiuta a respirare più lentamente e con calma. Un respiro lento e regolare aiuta molte persone a sentirsi più rilassate. | Come funziona
+cf_02 | Non devi cambiare tutto subito. L'app parte dal tuo modo di respirare e ti accompagna, piano piano, verso un ritmo più lento. | Come funziona
+cf_03 | Il telefono, appoggiato sull'addome, sente il movimento del respiro: si alza quando inspiri e si abbassa quando espiri. | Come funziona
+cf_04 | Prima fai la prova: per qualche minuto respiri come sempre, e l'app misura il tuo ritmo. | Come funziona
+cf_05 | Poi fai il training: un suono ti guida. Quando sale, inspira. Quando scende, espira. Quando resta fermo, fai una pausa. | Come funziona
+cf_06 | La guida parte dal tuo ritmo e rallenta poco alla volta. Se respiri già più lentamente, la guida ti segue. Non ti chiede mai di andare più veloce. | Come funziona
+cf_07 | Quando riesci a seguire la guida senti una musica dolce: è il segnale che stai andando bene. | Come funziona
+cf_08 | Sdraiati sulla schiena, in un posto tranquillo. Appoggia il telefono sull'addome, sopra l'ombelico, con lo schermo verso l'alto. | Come funziona
+cf_09 | Premi Avvia e, se vuoi, chiudi gli occhi. La voce ti dice cosa fare: non serve guardare lo schermo. | Come funziona
+cf_10 | Fai la prova la prima volta, e poi ogni tanto, per esempio una volta alla settimana. Il training si può fare ogni giorno, anche per pochi minuti. | Come funziona
+cf_11 | Nella scheda I tuoi progressi trovi i grafici delle prove e dei training, con la data e l'ora. Così vedi se, col tempo, il tuo respiro diventa più lento. | Come funziona
+cf_12 | Se vuoi vedere la guida e il tuo respiro senza alzare la testa, puoi seguirli sul computer o sulla televisione. Il telefono e il computer devono essere collegati alla stessa rete Wi-Fi. | Come funziona
+cf_13 | Nella pagina iniziale attiva Schermo grande: comparirà un indirizzo. Scrivilo nel browser del computer e vedrai tutto in grande. | Come funziona
+cf_14 | Se ti gira la testa o senti fastidio, torna a respirare come ti viene naturale. Non forzare mai il respiro. | Come funziona
+
+NON PIÙ USATA: piu_veloce (la guida non accelera più). Il file si può cancellare.
+
+COME FARLE ARRIVARE ALL'APP
+- Il modo più semplice: mandami i file con questi nomi e li includo nell'app, come le prime 10.
+- Oppure: mettili in una cartella del telefono e nell'app scegli Voce > "Usa frasi registrate da una cartella".
+
+CONSIGLI PER LA REGISTRAZIONE
+- Stanza silenziosa, telefono a 20-30 cm dalla bocca, stesso volume e distanza per tutte.
+- Voce calma, lenta e un po' bassa, come per una persona sdraiata a occhi chiusi.
+- Togli il silenzio all'inizio e alla fine di ogni file.

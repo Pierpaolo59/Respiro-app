@@ -67,6 +67,9 @@ class Store(private val ctx: Context) {
     var guideTone: Boolean
         get() = p.getBoolean("guideTone", true)
         set(v) = p.edit().putBoolean("guideTone", v).apply()
+    var bigScreen: Boolean
+        get() = p.getBoolean("bigScreen", false)
+        set(v) = p.edit().putBoolean("bigScreen", v).apply()
     var voice: Boolean
         get() = p.getBoolean("voice", true)
         set(v) = p.edit().putBoolean("voice", v).apply()

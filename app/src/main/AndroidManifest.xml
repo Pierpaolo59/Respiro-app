@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- schermo grande: piccolo server web sul telefono, visibile dal PC sulla stessa rete -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- sintesi vocale: necessario da Android 11 per trovare il motore TTS -->
     <queries>
         <intent>
@@ -24,6 +27,9 @@
         <activity
             android:name=".AnalysisActivity"
             android:screenOrientation="portrait"
+            android:exported="false" />
+        <activity
+            android:name=".HowToActivity"
             android:exported="false" />
         <activity
             android:name=".HistoryActivity"

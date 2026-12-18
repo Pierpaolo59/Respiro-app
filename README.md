@@ -87,8 +87,8 @@ respiratoria o un pneumotacografo) resta da fare.
 
 - L'app include una voce registrata (`app/src/main/assets/voce/<frase>.mp3`), usata per impostazione predefinita.
 - Si può sostituire con registrazioni proprie scegliendo una cartella: ogni file ha il nome della frase
-  (`comodo`, `respiro_profondo`, `fine_analisi`, `interrotto`, `segui`, `rallentiamo`, `obiettivo`,
-  `piu_veloce`, `fine_sessione`, `prova`; mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse.
+  (elenco completo in `docs/frasi_da_registrare.txt`; mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse.
+  Per aggiungerle all'app basta copiarle in `assets/voce/<nome>.mp3`.
 - Se una registrazione manca o non si apre, quella frase viene detta dalla sintesi vocale
   (la voce italiana di qualità più alta installata, oppure quella scelta nelle impostazioni).
 
@@ -113,3 +113,12 @@ training un grafico mostra il ritmo della persona e quello della guida minuto pe
 
 Il simbolo è in `app/src/main/res/drawable/simbolo.xml`, che punta a una delle tre proposte
 (`simbolo_a` onda nel cerchio, `simbolo_b` fiore di loto, `simbolo_c` cerchi sull'acqua).
+
+## Come funziona
+
+La scheda "Come funziona" (`HowToActivity.kt`) spiega in parole semplici a cosa serve l'app, come funziona e come si usa. Il pulsante "Ascolta" la legge ad alta voce, un paragrafo alla volta (registrazioni `cf_01` … `cf_14`, altrimenti voce di sintesi); toccando un paragrafo la lettura parte da lì.
+
+## Schermo grande e uso a occhi chiusi
+
+- **Schermo grande** (`BigScreen.kt`, `assets/schermo/index.html`): attivandolo nella pagina iniziale, il telefono avvia un piccolo server web (porta 8080) e mostra l'indirizzo da scrivere nel browser di un PC, tablet o TV sulla stessa rete Wi-Fi (va bene anche l'hotspot del telefono). La pagina mostra in grande il cerchio della guida, la frase del momento, guida e respiro in respiri al minuto, l'onda del respiro con le fasi e, alla fine, il risultato con il grafico guida/tu. Nessun dato esce dalla rete di casa.
+- **A voce**: oltre alle indicazioni di prima, l'app spiega la guida durante l'ambientamento, dice quando inizia la misura, "Sei a metà", "Ultimo minuto" e, alla fine, il risultato della prova o del training in una frase.

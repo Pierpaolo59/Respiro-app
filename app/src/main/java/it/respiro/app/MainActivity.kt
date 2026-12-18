@@ -18,6 +18,7 @@ class MainActivity : Activity() {
     private lateinit var voiceText: TextView
     private lateinit var musicText: TextView
     private lateinit var feedbackBtn: android.widget.Button
+    private lateinit var screenText: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +40,7 @@ class MainActivity : Activity() {
                 "2. Biofeedback: un suono ti guida a rallentare il respiro, poco alla volta. " +
                 "Quando ci riesci, senti la musica.", 15f
         ))
+        col.addView(button("Come funziona", primary = false) { startActivity(Intent(this, HowToActivity::class.java)) })
         col.addView(button("1 · Prova del respiro") { startActivity(Intent(this, AnalysisActivity::class.java)) })
         feedbackBtn = button("2 · Biofeedback") { startActivity(Intent(this, BiofeedbackActivity::class.java)) }
         col.addView(feedbackBtn)
@@ -66,6 +68,21 @@ class MainActivity : Activity() {
         })
 
         col.addView(card().apply {
+            addView(label("Schermo grande", 18f, true))
+            addView(muted(
+                "Per vedere la guida e il tuo respiro su un computer, un tablet o una TV, " +
+                    "senza alzare la testa. Il telefono e lo schermo devono essere sulla stessa rete Wi-Fi.", 14f
+            ))
+            addView(checkBox("Mostra su uno schermo grande", store.bigScreen) {
+                store.bigScreen = it
+                if (it) BigScreen.start(this@MainActivity) else BigScreen.stop()
+                refreshScreen()
+            })
+            screenText = label("", 16f)
+            addView(screenText)
+        })
+
+        col.addView(card().apply {
             addView(label("Voce", 18f, true))
             addView(checkBox("Indicazioni vocali", store.voice) { store.voice = it })
             voiceText = muted("", 14f)
@@ -83,9 +100,8 @@ class MainActivity : Activity() {
             })
             addView(muted(
                 "L'app usa già una voce registrata. Per usarne un'altra registra le frasi " +
-                    "e mettile in una cartella con questi nomi:\n" +
-                    Prompt.values().filter { it != Prompt.TEST }.joinToString("\n") { "${it.key} → \"${it.text}\"" } +
-                    "\n(formati mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse.", 12f
+                    "(una per file, con il nome indicato nell'elenco delle frasi) e mettile in una cartella " +
+                    "(formati mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse o la voce di sintesi.", 12f
             ))
         })
 
@@ -173,7 +189,7 @@ class MainActivity : Activity() {
 
     private fun refreshVoice() {
         val rec = speaker.recordedCount()
-        val total = Prompt.values().size - 1
+        val total = allLines().size - 1
         val inApp = speaker.bundledCount()
         voiceText.text = when {
             store.voiceFolder.isNotEmpty() -> "Frasi dalla tua cartella: $rec su $total. Le altre usano le registrazioni incluse."
@@ -190,8 +206,23 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun refreshScreen() {
+        if (!store.bigScreen) {
+            screenText.text = ""
+            return
+        }
+        val addr = BigScreen.addresses()
+        screenText.text = when {
+            !BigScreen.running -> "Non riesco ad attivare lo schermo grande su questo telefono."
+            addr.isEmpty() -> "Collega il telefono a una rete Wi-Fi (o attiva l'hotspot), poi torna qui."
+            else -> "Sul computer apri il browser e scrivi:\n" + addr.joinToString("\n")
+        }
+    }
+
     override fun onResume() {
         super.onResume()
+        if (store.bigScreen) BigScreen.start(this)
+        refreshScreen()
         refreshVoice()
         refreshMusic()
         val b = store.baseline

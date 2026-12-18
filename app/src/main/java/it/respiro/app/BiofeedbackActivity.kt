@@ -72,6 +72,13 @@ class BiofeedbackActivity : Activity() {
     private val guideL = DoubleBuf()
     private var lastGuideSample = -1.0
     private var lastCycles: List<Cycle> = emptyList()
+    // frasi dette una volta sola per sessione e testi per lo schermo grande
+    private var explained = false
+    private var halfSaid = false
+    private var lastMinuteSaid = false
+    private var liveStatus = ""
+    private var liveYou = ""
+    private var liveInfo = ""
 
     private val handler = Handler(Looper.getMainLooper())
     private val frame = object : Runnable {
@@ -198,6 +205,9 @@ class BiofeedbackActivity : Activity() {
         detailsBtn.visibility = View.GONE
         report.visibility = View.GONE
         traceMin.clear(); traceRr.clear(); traceGuide.clear()
+        explained = false; halfSaid = false; lastMinuteSaid = false
+        liveStatus = Prompt.SETTLE.text; liveYou = ""; liveInfo = ""
+        Live.reset()
         values.visibility = View.VISIBLE
         guideValue.text = "–"; yourValue.text = "–"
         speaker.say(Prompt.SETTLE)
@@ -234,15 +244,28 @@ class BiofeedbackActivity : Activity() {
                     lastEnd = t
                     speaker.say(Prompt.FOLLOW)
                 }
+                if (!explained && t >= EXPLAIN_AT && state == State.SETTLE) {
+                    explained = true
+                    speaker.say(Prompt.GUIDE_HOWTO)
+                }
                 val rem = (SETTLE_SEC - t).coerceAtLeast(0.0).toInt()
                 status.text = "Mettiti comodo e respira come sempre."
                 pacerView.set(null, "La guida parte tra $rem s")
+                if (state == State.SETTLE) Live.publish(
+                    "training", "Training", status.text.toString(),
+                    caption = "La guida parte tra $rem s", force = false
+                )
             }
             State.RUN -> {
                 val p = pacer!!
                 val st = p.state(t)
                 sound.setGuide(true, st.level, st.phase == Phase.INHALE || st.phase == Phase.EXHALE)
                 pacerView.set(st, "un respiro ogni ${fmt(st.pattern.ttot, 1)} s")
+                Live.publish(
+                    "training", "Training", liveStatus, pacer = st,
+                    caption = "un respiro ogni ${fmt(st.pattern.ttot, 1)} s",
+                    guide = fmt(coach!!.level), you = liveYou, info = liveInfo, force = false
+                )
                 if (t - lastGuideSample >= 0.1) {
                     lastGuideSample = t
                     guideT.add(t); guideL.add(st.level)
@@ -293,6 +316,7 @@ class BiofeedbackActivity : Activity() {
             }
             chart.setData(a.t, a.signal, a.cycles)
             chart.setGuide(gT, gL)
+            Live.publishTrace(a.t, a.signal, a.cycles, gT, gL, 40.0)
         }
         val rem = (sessionSec - el).coerceAtLeast(0.0).toInt()
         status.text = "Tempo rimanente %d:%02d".format(rem / 60, rem % 60)
@@ -300,6 +324,18 @@ class BiofeedbackActivity : Activity() {
         guideValue.text = fmt(c.level)
         yourValue.text = if (meas.isNaN()) "–" else fmt(meas)
         info.text = "Respiri a ritmo: ${c.onTargetCount} su ${c.breaths}"
+        liveStatus = status.text.toString()
+        liveYou = yourValue.text.toString().takeIf { it != "–" } ?: ""
+        liveInfo = info.text.toString()
+        // indicazioni a voce per chi tiene gli occhi chiusi
+        if (!halfSaid && el >= sessionSec / 2 && sessionSec >= 240) {
+            halfSaid = true
+            speaker.say(Prompt.HALF)
+        }
+        if (!lastMinuteSaid && sessionSec - el <= 60 && sessionSec >= 180) {
+            lastMinuteSaid = true
+            speaker.say(Prompt.LAST_MINUTE)
+        }
         if (el >= sessionSec) end(true)
     }
 
@@ -318,10 +354,10 @@ class BiofeedbackActivity : Activity() {
             sound.stop()
             reward?.release(); reward = null
             status.text = "Sessione interrotta prima di iniziare."
+            Live.publish("fine", "Training", status.text.toString())
             return
         }
         sound.bell()
-        speaker.say(if (complete) Prompt.SESSION_DONE else Prompt.STOPPED)
         handler.postDelayed({ sound.stop(); reward?.release(); reward = null }, 6000)
 
         val c = coach!!
@@ -352,7 +388,9 @@ class BiofeedbackActivity : Activity() {
             .put("onTargetPct", onPct)
         store.addSession(o)
 
-        showResult(endRr)
+        val verdict = showResult(endRr)
+        speaker.sayAll(listOf((if (complete) Prompt.SESSION_DONE else Prompt.STOPPED).line(), verdict.line()))
+        Live.publish("fine", "Training", if (complete) "Training finito." else "Training interrotto.", result = resultText.text.toString())
         report.text = "RISULTATO DELLA SESSIONE\n" +
             "Durata: ${fmt(dur / 60)} min, respiri misurati: ${c.breaths}\n" +
             "Frequenza di partenza della guida: ${fmt(startRr)} atti/min (prova: ${fmt(baseline.rr)})\n" +
@@ -362,15 +400,15 @@ class BiofeedbackActivity : Activity() {
             "File salvati in ${dir.absolutePath}"
     }
 
-    /** Grafico e frase semplice di fine sessione. */
-    private fun showResult(endRr: Double) {
+    /** Grafico e frase semplice di fine sessione; restituisce la frase da dire a voce. */
+    private fun showResult(endRr: Double): Prompt {
         val n = traceRr.size
         resultCard.visibility = View.VISIBLE
         detailsBtn.visibility = View.VISIBLE
         if (n < 2) {
             resultText.text = "Il training è stato troppo breve per vedere com'è andata. La prossima volta prova a restare almeno qualche minuto."
             resultChart.series = emptyList()
-            return
+            return Prompt.RESULT_SHORT
         }
         // ritmo "tu": mediana degli ultimi 3 respiri, per una linea più leggibile
         val smooth = DoubleArray(n) { i ->
@@ -382,6 +420,7 @@ class BiofeedbackActivity : Activity() {
             Series("guida", xs, traceGuide.data.copyOf(n), ChartColors.guide, dashed = true, dots = false, step = true),
             Series("tu", xs, smooth, ChartColors.you, dots = false)
         )
+        Live.publishResult(xs, traceGuide.data.copyOf(n), smooth)
         val first = median((0 until minOf(3, n)).map { traceRr[it] })
         val last = if (!endRr.isNaN()) endRr else smooth.last()
         val c = coach!!
@@ -395,6 +434,11 @@ class BiofeedbackActivity : Activity() {
         )
         if (c.breaths > 0) sb.append("\nHai seguito la guida in ${c.onTargetCount} respiri su ${c.breaths}.")
         resultText.text = sb.toString()
+        return when {
+            first - last >= 0.5 -> Prompt.RESULT_CALMER
+            last - first >= 0.5 -> Prompt.RESULT_FASTER
+            else -> Prompt.RESULT_STABLE
+        }
     }
 
     override fun onPause() {
@@ -414,5 +458,6 @@ class BiofeedbackActivity : Activity() {
 
     companion object {
         const val SETTLE_SEC = 30.0
+        const val EXPLAIN_AT = 6.0 // dopo "Mettiti comodo...", la spiegazione della guida
     }
 }
