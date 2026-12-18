@@ -50,6 +50,7 @@ class BiofeedbackActivity : Activity() {
     private lateinit var chart: BreathChartView
     private lateinit var legend: View
     private lateinit var report: TextView
+    private lateinit var homeBtn: Button
 
     private var state = State.IDLE
     private var pacer: Pacer? = null
@@ -127,6 +128,8 @@ class BiofeedbackActivity : Activity() {
         col.addView(legend)
         report = label("", 15f)
         col.addView(report)
+        homeBtn = button("Torna alla pagina iniziale", primary = false) { finish() }
+        col.addView(homeBtn)
         pacerView.set(null, "Premi Avvia")
         if (!rec.available) {
             status.text = "Questo telefono non ha l'accelerometro."
@@ -159,6 +162,7 @@ class BiofeedbackActivity : Activity() {
         sound.start()
         state = State.SETTLE
         howTo.visibility = View.GONE
+        homeBtn.visibility = View.GONE
         values.visibility = View.VISIBLE
         guideValue.text = "–"; yourValue.text = "–"
         speaker.say(Prompt.SETTLE)
@@ -267,6 +271,7 @@ class BiofeedbackActivity : Activity() {
         rec.stop()
         sound.setGuide(false, 0.0, false)
         startBtn.text = "Nuova sessione"
+        homeBtn.visibility = View.VISIBLE
         howTo.visibility = View.VISIBLE
         pacerView.set(null, "Sessione terminata")
         if (!wasRunning) {

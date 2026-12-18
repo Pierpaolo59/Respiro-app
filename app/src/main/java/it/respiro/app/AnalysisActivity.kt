@@ -5,7 +5,10 @@ import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.content.Intent
+import android.view.Gravity
 import android.view.View
+import android.widget.LinearLayout
 import android.view.WindowManager
 import android.widget.Button
 import android.widget.ScrollView
@@ -40,6 +43,13 @@ class AnalysisActivity : Activity() {
     private lateinit var chart: BreathChartView
     private lateinit var report: TextView
     private lateinit var howTo: View
+    private lateinit var details: LinearLayout
+    private lateinit var result: LinearLayout
+    private lateinit var resultValue: TextView
+    private lateinit var resultCaption: TextView
+    private lateinit var resultText: TextView
+    private lateinit var trainBtn: Button
+    private lateinit var statsBtn: Button
 
     private var state = State.IDLE
     private var measureFrom = SETTLE_SEC
@@ -87,16 +97,39 @@ class AnalysisActivity : Activity() {
         col.addView(startBtn)
         status = label("", 17f).apply { typeface = Fonts.light }
         col.addView(status)
+
+        // risultato in parole semplici e scelte successive (compare alla fine della prova)
+        result = card().apply { visibility = View.GONE }
+        resultValue = label("", 56f).apply { typeface = Fonts.thin; gravity = Gravity.CENTER }
+        resultCaption = muted("respiri al minuto", 14f).apply { gravity = Gravity.CENTER }
+        resultText = label("", 16f).apply { typeface = Fonts.light; setPadding(0, dp(8), 0, dp(8)) }
+        result.addView(resultValue)
+        result.addView(resultCaption)
+        result.addView(resultText)
+        trainBtn = button("Inizia il training") {
+            startActivity(Intent(this, BiofeedbackActivity::class.java))
+            finish()
+        }
+        statsBtn = button("Statistiche della prova", primary = false) { toggleDetails() }
+        result.addView(trainBtn)
+        result.addView(statsBtn)
+        result.addView(button("Ripeti la prova", primary = false) { begin() })
+        result.addView(button("Torna alla pagina iniziale", primary = false) { finish() })
+        col.addView(result)
+
+        // dettagli per l'utente esperto: onda, valori per fase, statistiche
+        details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         chart = BreathChartView(this).apply { heightRatio = 0.6 }
-        col.addView(chart)
-        col.addView(muted(
+        details.addView(chart)
+        details.addView(muted(
             "Azzurro inspirazione · giallo pausa dopo l'inspirazione · verde espirazione · " +
                 "lilla pausa dopo l'espirazione · grigio respiro scartato", 12f
         ))
         live = label("", 16f).apply { typeface = Fonts.light }
-        col.addView(live)
+        details.addView(live)
         report = label("", 13f).apply { typeface = android.graphics.Typeface.MONOSPACE }
-        col.addView(report)
+        details.addView(report)
+        col.addView(details)
 
         if (!rec.available) {
             status.text = "Questo telefono non ha l'accelerometro."
@@ -110,6 +143,10 @@ class AnalysisActivity : Activity() {
         check.reset()
         report.text = ""
         live.text = ""
+        chart.setData(DoubleArray(0), DoubleArray(0), emptyList())
+        result.visibility = View.GONE
+        details.visibility = View.VISIBLE
+        startBtn.visibility = View.VISIBLE
         rec.start()
         sound.start()
         state = State.SETTLE
@@ -137,7 +174,7 @@ class AnalysisActivity : Activity() {
                 val a = analyze(maxOf(measureFrom, t - 90), null)
                 if (a != null) {
                     chart.setData(a.t, a.signal, a.cycles)
-                    live.text = a.summary?.let { liveText(it) } ?: ""
+                    live.text = a.summary?.let { "Circa ${fmt(it.rr)} respiri al minuto" } ?: ""
                 }
                 if (el >= duration) endOfMeasure(t)
             }
@@ -179,10 +216,13 @@ class AnalysisActivity : Activity() {
         if (prev == State.MEASURE) measureTo = rec.now()
         state = State.DONE
         rec.stop()
-        startBtn.text = "Ripeti"
-        howTo.visibility = View.VISIBLE
+        startBtn.text = "Avvia"
+        startBtn.visibility = View.GONE
+        details.visibility = View.GONE
+        statsBtn.text = "Statistiche della prova"
         if (prev == State.SETTLE) {
-            status.text = "Interrotta prima dell'inizio della misura."
+            status.text = ""
+            showResult(null, "La prova è stata interrotta prima di iniziare.", reliable = false)
             sound.stop()
             return
         }
@@ -202,8 +242,13 @@ class AnalysisActivity : Activity() {
         val s = a?.summary
         lastSummary = s
         if (a == null || s == null) {
-            status.text = "Non ho riconosciuto abbastanza respiri. Controlla che il telefono sia ben appoggiato e riprova."
+            status.text = ""
             live.text = ""
+            showResult(
+                null,
+                "Non ho riconosciuto abbastanza respiri. Controlla che il telefono sia ben appoggiato sull'addome e ripeti la prova.",
+                reliable = false
+            )
             return
         }
         lastOrientation = when {
@@ -211,7 +256,7 @@ class AnalysisActivity : Activity() {
             a.orientation.confident -> "respiro spontaneo"
             else -> "incerto"
         }
-        status.text = "Misura completata."
+        status.text = ""
         live.text = liveText(s)
         report.text = reportText(s, a) + "\n\nFile salvati in ${dir.absolutePath}"
         // i valori dell'ultima prova diventano sempre la partenza del biofeedback
@@ -221,6 +266,33 @@ class AnalysisActivity : Activity() {
         if (!reliable) {
             report.append("\nAttenzione: solo ${s.validCycles} respiri validi. Se puoi, ripeti la prova.")
         }
+        val sb = StringBuilder("Respiri circa una volta ogni ${fmt(60 / s.rr, 1)} secondi. ")
+        sb.append("Il training partirà da questo ritmo e ti aiuterà a rallentarlo poco alla volta.")
+        if (!reliable || !a.orientation.confident) {
+            sb.append("\n\nLa prova ha raccolto pochi dati chiari: se vuoi un risultato più preciso, ripetila.")
+        }
+        showResult(s.rr, sb.toString(), reliable)
+    }
+
+    /** Schermata finale: un numero, una frase semplice e le scelte. */
+    private fun showResult(rr: Double?, text: String, @Suppress("UNUSED_PARAMETER") reliable: Boolean) {
+        howTo.visibility = View.GONE
+        result.visibility = View.VISIBLE
+        resultValue.visibility = if (rr != null) View.VISIBLE else View.GONE
+        resultCaption.visibility = resultValue.visibility
+        resultValue.text = rr?.let { fmt(it) } ?: ""
+        resultText.text = text
+        // senza un risultato si può solo ripetere la prova o tornare indietro
+        trainBtn.visibility = if (rr != null || store.baseline != null) View.VISIBLE else View.GONE
+        statsBtn.visibility = if (rr != null) View.VISIBLE else View.GONE
+        if (rr == null && store.baseline != null) trainBtn.text = "Inizia il training con la prova precedente"
+        else trainBtn.text = "Inizia il training"
+    }
+
+    private fun toggleDetails() {
+        val show = details.visibility != View.VISIBLE
+        details.visibility = if (show) View.VISIBLE else View.GONE
+        statsBtn.text = if (show) "Nascondi le statistiche" else "Statistiche della prova"
     }
 
 
