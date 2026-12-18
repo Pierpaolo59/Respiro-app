@@ -59,15 +59,22 @@ class MainActivity : Activity() {
             addView(checkBox("Indicazioni vocali", store.voice) { store.voice = it })
             voiceText = muted("", 14f)
             addView(voiceText)
-            addView(button("Scegli la voce", primary = false) { pickVoice() })
+            addView(button("Ascolta la voce", primary = false) { speaker.say(Prompt.TEST) })
+            addView(button("Scegli la voce di sintesi (di riserva)", primary = false) { pickVoice() })
             addView(button("Usa frasi registrate da una cartella", primary = false) {
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), REQ_FOLDER)
             })
+            addView(button("Torna alla voce inclusa", primary = false) {
+                store.voiceFolder = ""
+                speaker.shutdown()
+                speaker = Speaker(this@MainActivity)
+                refreshVoice()
+            })
             addView(muted(
-                "Per una voce del tutto naturale registra le frasi (anche con il registratore del telefono) " +
+                "L'app usa già una voce registrata. Per usarne un'altra registra le frasi " +
                     "e mettile in una cartella con questi nomi:\n" +
                     Prompt.values().filter { it != Prompt.TEST }.joinToString("\n") { "${it.key} → \"${it.text}\"" } +
-                    "\n(formati mp3, m4a, ogg o wav). Le frasi mancanti usano la voce di sintesi.", 12f
+                    "\n(formati mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse.", 12f
             ))
         })
 
@@ -122,7 +129,7 @@ class MainActivity : Activity() {
             .setItems(names) { _, which ->
                 store.voiceName = voices[which].name
                 speaker.chooseVoice(voices[which].name)
-                speaker.say(Prompt.TEST)
+                speaker.saySynth(Prompt.TEST)
                 refreshVoice()
             }
             .show()
@@ -161,8 +168,12 @@ class MainActivity : Activity() {
     private fun refreshVoice() {
         val rec = speaker.recordedCount()
         val total = Prompt.values().size - 1
-        voiceText.text = (if (store.voiceName.isEmpty()) "Voce: la più naturale disponibile." else "Voce scelta.") +
-            if (store.voiceFolder.isNotEmpty()) " Frasi registrate trovate: $rec su $total." else ""
+        val inApp = speaker.bundledCount()
+        voiceText.text = when {
+            store.voiceFolder.isNotEmpty() -> "Frasi dalla tua cartella: $rec su $total. Le altre usano le registrazioni incluse."
+            inApp >= total -> "Voce registrata inclusa nell'app."
+            else -> "Voce registrata per $inApp frasi su $total; le altre con la voce di sintesi."
+        }
     }
 
     private fun refreshMusic() {

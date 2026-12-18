@@ -82,11 +82,12 @@ respiratoria o un pneumotacografo) resta da fare.
 
 ## Voce
 
-- In automatico si usa la voce italiana di qualità più alta installata; si può sceglierne un'altra.
-- Per una voce del tutto naturale si possono registrare le frasi e scegliere la cartella che le contiene:
-  ogni file ha il nome della frase (`comodo`, `respiro_profondo`, `fine_analisi`, `interrotto`, `segui`,
-  `rallentiamo`, `obiettivo`, `piu_veloce`, `fine_sessione`, con estensione mp3, m4a, ogg o wav).
-  Le frasi mancanti usano la voce di sintesi.
+- L'app include una voce registrata (`app/src/main/assets/voce/<frase>.mp3`), usata per impostazione predefinita.
+- Si può sostituire con registrazioni proprie scegliendo una cartella: ogni file ha il nome della frase
+  (`comodo`, `respiro_profondo`, `fine_analisi`, `interrotto`, `segui`, `rallentiamo`, `obiettivo`,
+  `piu_veloce`, `fine_sessione`, `prova`; mp3, m4a, ogg o wav). Le frasi mancanti usano quelle incluse.
+- Se una registrazione manca o non si apre, quella frase viene detta dalla sintesi vocale
+  (la voce italiana di qualità più alta installata, oppure quella scelta nelle impostazioni).
 
 ## Dati
 

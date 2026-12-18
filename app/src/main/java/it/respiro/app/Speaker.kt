@@ -24,10 +24,10 @@ enum class Prompt(val key: String, val text: String) {
 }
 
 /**
- * Indicazioni vocali.
- * 1. Se l'utente ha scelto una cartella di registrazioni e contiene il file della frase
- *    (es. "segui.mp3"), si usa la voce registrata: è la soluzione più naturale.
- * 2. Altrimenti la sintesi vocale del sistema, con la voce italiana di qualità più alta
+ * Indicazioni vocali, in ordine di priorità:
+ * 1. una cartella di registrazioni scelta dall'utente nelle impostazioni (es. "segui.m4a");
+ * 2. le registrazioni incluse nell'app (assets/voce/<chiave>.mp3), usate per impostazione predefinita;
+ * 3. altrimenti la sintesi vocale del sistema, con la voce italiana di qualità più alta
  *    disponibile (le voci "di rete" di Google sono molto più naturali di quelle di base),
  *    oppure quella scelta nelle impostazioni; parlata un po' più lenta e più bassa.
  */
@@ -37,6 +37,9 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
     private var ready = false
     private var player: MediaPlayer? = null
     private val recorded = HashMap<String, Uri>()
+    private val bundled: Set<String> = runCatching {
+        ctx.assets.list("voce").orEmpty().map { it.substringBeforeLast('.').lowercase(Locale.ROOT) }.toSet()
+    }.getOrDefault(emptySet())
     var enabled = true
 
     init {
@@ -92,27 +95,46 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
     /** Quante frasi hanno una registrazione propria. */
     fun recordedCount(): Int = Prompt.values().count { recorded.containsKey(it.key) }
 
+    /** Quante frasi hanno una registrazione inclusa nell'app. */
+    fun bundledCount(): Int = Prompt.values().count { bundled.contains(it.key) }
+
     fun say(p: Prompt) {
         if (!enabled) return
-        val uri = recorded[p.key]
-        if (uri != null) {
-            runCatching {
-                player?.release()
-                player = MediaPlayer().apply {
-                    setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                            .build()
-                    )
-                    setDataSource(ctx.applicationContext, uri)
-                    prepare()
-                    start()
+        recorded[p.key]?.let { uri -> if (play { setDataSource(ctx.applicationContext, uri) }) return }
+        if (bundled.contains(p.key)) {
+            val ok = play {
+                ctx.assets.openFd("voce/${p.key}.mp3").use { fd ->
+                    setDataSource(fd.fileDescriptor, fd.startOffset, fd.length)
                 }
-            }.onSuccess { return }
+            }
+            if (ok) return
         }
         if (ready) tts.speak(p.text, TextToSpeech.QUEUE_FLUSH, null, p.key)
     }
+
+    /** Solo la voce di sintesi (per provare la voce di riserva). */
+    fun saySynth(p: Prompt) {
+        player?.release(); player = null
+        if (ready) tts.speak(p.text, TextToSpeech.QUEUE_FLUSH, null, p.key)
+    }
+
+    /** Riproduce una registrazione; false se non si riesce ad aprirla (si userà la sintesi). */
+    private fun play(source: MediaPlayer.() -> Unit): Boolean = runCatching {
+        player?.release()
+        player = null
+        if (ready) tts.stop()
+        player = MediaPlayer().apply {
+            setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
+            source()
+            prepare()
+            start()
+        }
+    }.onFailure { player?.release(); player = null }.isSuccess
 
     fun shutdown() {
         player?.release()
