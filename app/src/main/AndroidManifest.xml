@@ -29,6 +29,9 @@
             android:screenOrientation="portrait"
             android:exported="false" />
         <activity
+            android:name=".ScreenActivity"
+            android:exported="false" />
+        <activity
             android:name=".HowToActivity"
             android:exported="false" />
         <activity

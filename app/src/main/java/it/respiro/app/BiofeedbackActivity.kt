@@ -34,6 +34,8 @@ class BiofeedbackActivity : Activity() {
 
     private lateinit var store: Store
     private lateinit var baseline: Baseline
+    private lateinit var startInfo: TextView
+    private lateinit var lastTestBtn: Button
     private lateinit var rec: Recorder
     private lateinit var sound: SoundEngine
     private lateinit var speaker: Speaker
@@ -93,13 +95,8 @@ class BiofeedbackActivity : Activity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         volumeControlStream = AudioManager.STREAM_MUSIC
         store = Store(this)
-        val b = store.baseline
-        if (b == null) {
-            Toast.makeText(this, "Prima esegui l'analisi iniziale.", Toast.LENGTH_LONG).show()
-            finish()
-            return
-        }
-        baseline = b
+        // si parte dagli ultimi valori salvati; senza nessuna prova, da un ritmo tipico modificabile
+        baseline = store.baseline ?: Baseline.manual(DEFAULT_RR, null)
         rec = Recorder(this)
         sound = SoundEngine().apply { guideEnabled = store.guideTone }
         speaker = Speaker(this).apply { enabled = store.voice }
@@ -114,11 +111,14 @@ class BiofeedbackActivity : Activity() {
                     "3. Segui il suono: quando sale inspiri, quando scende espiri. " +
                     "Quando resta fermo, fai una pausa.", 16f
             ))
-            addView(muted(
-                "La guida parte dal tuo respiro (${fmt(b.rr)} atti/min, prova del ${dateText(b.date)}) " +
-                    "e rallenta poco alla volta fino a ${fmt(minOf(store.finalRr, b.rr))} atti/min. " +
-                    "Quando ci riesci senti la musica. Dura ${store.sessionMinutes} minuti.", 14f
-            ))
+            startInfo = label("", 15f).apply { typeface = Fonts.light }
+            addView(startInfo)
+            addView(button("Cambia il ritmo di partenza", primary = false) { editStart() })
+            lastTestBtn = button("Usa i valori dell'ultima prova", primary = false) {
+                lastTest()?.let { baseline = it; store.baseline = it; refreshStart() }
+            }
+            addView(lastTestBtn)
+            addView(screenHint())
         }
         col.addView(howTo)
         startBtn = button("Avvia") { if (state == State.SETTLE || state == State.RUN) end(false) else begin() }
@@ -169,10 +169,51 @@ class BiofeedbackActivity : Activity() {
             startActivity(android.content.Intent(this, HistoryActivity::class.java))
         })
         pacerView.set(null, "Premi Avvia")
+        refreshStart()
         if (!rec.available) {
             status.text = "Questo telefono non ha l'accelerometro."
             startBtn.isEnabled = false
         }
+    }
+
+    private fun lastTest(): Baseline? = store.tests().lastOrNull { !it.manual }
+
+    /** Da dove parte la guida, in parole semplici. */
+    private fun refreshStart() {
+        val b = baseline
+        val from = when {
+            b.manual && store.baseline == null -> "un ritmo tipico (non hai ancora fatto la prova: puoi cambiarlo qui sotto)"
+            b.manual -> "il ritmo che hai scelto"
+            else -> "la tua ultima prova, del ${dateText(b.date)}"
+        }
+        startInfo.text = "La guida parte da ${fmt(b.rr)} respiri al minuto ($from) " +
+            "e rallenta poco alla volta fino a ${fmt(minOf(store.finalRr, b.rr))}. " +
+            "Quando ci riesci senti la musica. Dura ${store.sessionMinutes} minuti."
+        val last = lastTest()
+        lastTestBtn.visibility = if (b.manual && last != null) View.VISIBLE else View.GONE
+        last?.let { lastTestBtn.text = "Usa i valori dell'ultima prova (${fmt(it.rr)})" }
+    }
+
+    /** Ritmo di partenza scelto a mano, senza rifare la prova. */
+    private fun editStart() {
+        var rr = baseline.rr
+        val box = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(dp(20), dp(12), dp(20), dp(4))
+            addView(muted("Respiri al minuto da cui parte la guida. Le durate di inspirazione, " +
+                "espirazione e pause seguono le proporzioni della tua ultima prova.", 14f))
+            addView(stepper("Partenza", rr, 4.0, 20.0, 0.5, { fmt(it) }) { rr = it })
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Ritmo di partenza")
+            .setView(box)
+            .setPositiveButton("Usa questo") { _, _ ->
+                baseline = Baseline.manual(rr, lastTest() ?: baseline)
+                store.baseline = baseline
+                refreshStart()
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
     }
 
     private fun makeReward(): Reward {
@@ -458,6 +499,7 @@ class BiofeedbackActivity : Activity() {
 
     companion object {
         const val SETTLE_SEC = 30.0
+        const val DEFAULT_RR = 12.0
         const val EXPLAIN_AT = 6.0 // dopo "Mettiti comodo...", la spiegazione della guida
     }
 }

@@ -137,21 +137,27 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
     fun say(p: Prompt) {
         if (!enabled) return
         gen++
-        speak(p.line(), null)
+        speak(p.line(), null, synthOk())
     }
+
+    /**
+     * Durante gli esercizi la voce di sintesi si usa solo se non c'è nessuna voce registrata:
+     * mescolare due voci disorienta. Una frase non ancora registrata resta scritta sullo schermo.
+     */
+    private fun synthOk() = recorded.isEmpty() && bundled.isEmpty()
 
     /**
      * Dice le frasi una dopo l'altra, con una breve pausa tra l'una e l'altra.
      * [onLine] riceve l'indice della frase che inizia; [onEnd] arriva alla fine (non se interrotta).
      */
-    fun sayAll(lines: List<Line>, onLine: (Int) -> Unit = {}, onEnd: () -> Unit = {}) {
+    fun sayAll(lines: List<Line>, synth: Boolean = synthOk(), onLine: (Int) -> Unit = {}, onEnd: () -> Unit = {}) {
         if (!enabled) return
         val my = ++gen
         fun next(i: Int) {
             if (my != gen) return
             if (i >= lines.size) { onEnd(); return }
             onLine(i)
-            speak(lines[i]) { main.postDelayed({ next(i + 1) }, GAP_MS) }
+            speak(lines[i], { main.postDelayed({ next(i + 1) }, GAP_MS) }, synth)
         }
         next(0)
     }
@@ -164,7 +170,7 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
         if (ready) tts.stop()
     }
 
-    private fun speak(l: Line, onDone: (() -> Unit)?) {
+    private fun speak(l: Line, onDone: (() -> Unit)?, synth: Boolean) {
         recorded[l.key]?.let { uri -> if (play(onDone) { setDataSource(ctx.applicationContext, uri) }) return }
         if (bundled.contains(l.key)) {
             val ok = play(onDone) {
@@ -174,7 +180,7 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
             }
             if (ok) return
         }
-        if (!ready) { onDone?.let { main.postDelayed(it, 1500) }; return }
+        if (!ready || !synth) { onDone?.let { main.postDelayed(it, if (synth) 1500 else 0) }; return }
         val id = "${l.key}#${System.nanoTime()}"
         if (onDone != null) synchronized(pending) { pending[id] = onDone }
         tts.speak(l.text, TextToSpeech.QUEUE_FLUSH, null, id)

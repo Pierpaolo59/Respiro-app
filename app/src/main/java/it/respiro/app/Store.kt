@@ -28,6 +28,9 @@ data class Baseline(
 ) {
     fun pattern() = BreathPattern(ti, tp1, te, tp2)
 
+    /** Valori impostati a mano invece che misurati con la prova. */
+    val manual get() = orientation == MANUAL
+
     fun toJson(): JSONObject = JSONObject()
         .put("date", date).put("rr", rr).put("ti", ti).put("tp1", tp1).put("te", te).put("tp2", tp2)
         .put("ttotCv", ttotCv).put("ie", ie).put("duty", duty).put("pauseIn", pauseIn).put("pauseOut", pauseOut)
@@ -39,6 +42,24 @@ data class Baseline(
             s.ttot.cv, s.ieRatio.median, s.duty.median, s.pauseInFraction, s.pauseOutFraction,
             s.validCycles, s.quality, orientation, reliable
         )
+
+        const val MANUAL = "manuale"
+
+        /**
+         * Valori di partenza scelti a mano: il ritmo [rr] e, per le fasi, le proporzioni
+         * dell'ultima prova [from] (o proporzioni tipiche se non c'è ancora una prova).
+         */
+        fun manual(rr: Double, from: Baseline?): Baseline {
+            val src = from?.pattern() ?: BreathPattern(1.7, 0.2, 2.3, 0.8)
+            val f = (60.0 / rr) / src.ttot
+            val p = BreathPattern(src.ti * f, src.tp1 * f, src.te * f, src.tp2 * f)
+            return Baseline(
+                System.currentTimeMillis(), rr, p.ti, p.tp1, p.te, p.tp2,
+                from?.ttotCv ?: 0.0, p.te / p.ti, p.ti / p.ttot,
+                from?.pauseIn ?: 0.0, from?.pauseOut ?: 0.0, from?.cycles ?: 0, from?.quality ?: 0.0,
+                MANUAL, true
+            )
+        }
 
         fun fromJson(o: JSONObject) = Baseline(
             o.getLong("date"), o.getDouble("rr"), o.getDouble("ti"), o.getDouble("tp1"), o.getDouble("te"),
@@ -117,7 +138,7 @@ class Store(private val ctx: Context) {
         val out = ArrayList<Baseline>()
         for (i in 0 until a.length()) runCatching { out.add(Baseline.fromJson(a.getJSONObject(i))) }
         // prove fatte prima dello storico: c'è almeno l'ultima
-        if (out.isEmpty()) baseline?.let { out.add(it) }
+        if (out.isEmpty()) baseline?.takeIf { !it.manual }?.let { out.add(it) }
         return out.sortedBy { it.date }
     }
 

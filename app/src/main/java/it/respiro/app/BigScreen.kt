@@ -32,6 +32,11 @@ object Live {
     private fun idle() = JSONObject().put("mode", "attesa").put("title", "MoveBreath")
         .put("status", "Avvia la prova o il training sul telefono.")
 
+    /** Pagina iniziale dell'app: lo schermo grande resta sul risultato, se c'è, altrimenti è in attesa. */
+    fun home() {
+        if (!state.contains("\"mode\":\"fine\"")) reset()
+    }
+
     fun reset() {
         traceSeq++
         trace = JSONObject().put("seq", traceSeq).toString()

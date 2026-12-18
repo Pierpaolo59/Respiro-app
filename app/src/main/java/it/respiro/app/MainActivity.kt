@@ -47,6 +47,11 @@ class MainActivity : Activity() {
         col.addView(button("3 · I tuoi progressi", primary = false) {
             startActivity(Intent(this, HistoryActivity::class.java))
         })
+        col.addView(button("Schermo grande (PC, tablet o TV)", primary = false) {
+            startActivity(Intent(this, ScreenActivity::class.java))
+        })
+        screenText = muted("", 14f).apply { gravity = android.view.Gravity.CENTER }
+        col.addView(screenText)
 
         col.addView(card().apply {
             addView(label("Valori di partenza", 18f, true))
@@ -65,21 +70,6 @@ class MainActivity : Activity() {
             addView(stepper("Durata della sessione", store.sessionMinutes.toDouble(), 3.0, 30.0, 1.0,
                 { "${it.toInt()} min" }) { store.sessionMinutes = it.toInt() })
             addView(checkBox("Tono guida durante il biofeedback", store.guideTone) { store.guideTone = it })
-        })
-
-        col.addView(card().apply {
-            addView(label("Schermo grande", 18f, true))
-            addView(muted(
-                "Per vedere la guida e il tuo respiro su un computer, un tablet o una TV, " +
-                    "senza alzare la testa. Il telefono e lo schermo devono essere sulla stessa rete Wi-Fi.", 14f
-            ))
-            addView(checkBox("Mostra su uno schermo grande", store.bigScreen) {
-                store.bigScreen = it
-                if (it) BigScreen.start(this@MainActivity) else BigScreen.stop()
-                refreshScreen()
-            })
-            screenText = label("", 16f)
-            addView(screenText)
         })
 
         col.addView(card().apply {
@@ -211,25 +201,21 @@ class MainActivity : Activity() {
             screenText.text = ""
             return
         }
-        val addr = BigScreen.addresses()
-        screenText.text = when {
-            !BigScreen.running -> "Non riesco ad attivare lo schermo grande su questo telefono."
-            addr.isEmpty() -> "Collega il telefono a una rete Wi-Fi (o attiva l'hotspot), poi torna qui."
-            else -> "Sul computer apri il browser e scrivi:\n" + addr.joinToString("\n")
-        }
+        screenText.text = bigScreenStatus(this)
     }
 
     override fun onResume() {
         super.onResume()
         if (store.bigScreen) BigScreen.start(this)
         refreshScreen()
+        Live.home()
         refreshVoice()
         refreshMusic()
         val b = store.baseline
-        feedbackBtn.isEnabled = b != null
-        feedbackBtn.alpha = if (b != null) 1f else 0.4f
         baselineText.text = if (b == null) {
-            "Nessuna prova ancora. Inizia dalla prova del respiro."
+            "Nessuna prova ancora. Puoi iniziare dalla prova del respiro, oppure andare subito al biofeedback e scegliere a mano il ritmo di partenza."
+        } else if (b.manual) {
+            "Ritmo di partenza scelto a mano: ${fmt(b.rr)} respiri al minuto. Si cambia nella schermata del biofeedback."
         } else {
             "Prova del ${dateText(b.date)}, ${b.cycles} respiri\n" +
                 "Frequenza ${fmt(b.rr)} atti/min (un respiro ogni ${fmt(60 / b.rr, 1)} s)\n" +

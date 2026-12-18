@@ -91,6 +91,7 @@ class AnalysisActivity : Activity() {
                     "4. Respira come fai sempre. Non devi cambiare niente.", 16f
             ))
             addView(muted("Dura circa ${fmt(minutes, 1)} minuti. Un suono ti dirà quando è finita.", 14f))
+            addView(screenHint())
         }
         col.addView(howTo)
         startBtn = button("Avvia") { if (active()) finishMeasure(false) else begin() }
