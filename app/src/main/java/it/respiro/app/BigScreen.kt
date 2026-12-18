@@ -58,6 +58,7 @@ object Live {
         info: String = "",
         big: String = "",
         result: String = "",
+        visual: String = "cerchio",
         force: Boolean = true
     ) {
         val now = System.currentTimeMillis()
@@ -67,7 +68,7 @@ object Live {
             .put("seq", traceSeq)
             .put("mode", mode).put("title", title).put("status", status)
             .put("caption", caption).put("guide", guide).put("you", you)
-            .put("info", info).put("big", big).put("result", result)
+            .put("info", info).put("big", big).put("result", result).put("visual", visual)
         if (pacer != null) {
             o.put("phase", pacer.phase.name).put("phaseLabel", pacer.phase.label)
                 .put("level", round(pacer.level, 3))

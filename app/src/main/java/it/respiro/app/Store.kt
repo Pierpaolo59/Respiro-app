@@ -88,6 +88,13 @@ class Store(private val ctx: Context) {
     var guideTone: Boolean
         get() = p.getBoolean("guideTone", true)
         set(v) = p.edit().putBoolean("guideTone", v).apply()
+    var guideSound: String
+        get() = p.getString("guideSound", "tono") ?: "tono"
+        set(v) = p.edit().putString("guideSound", v).apply()
+    /** Immagine della guida: "cerchio" (predefinita) o "frattale". */
+    var visual: String
+        get() = p.getString("visual", "cerchio") ?: "cerchio"
+        set(v) = p.edit().putString("visual", v).apply()
     var bigScreen: Boolean
         get() = p.getBoolean("bigScreen", false)
         set(v) = p.edit().putBoolean("bigScreen", v).apply()

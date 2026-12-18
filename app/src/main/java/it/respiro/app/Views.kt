@@ -169,10 +169,10 @@ class BreathChartView(ctx: Context) : View(ctx) {
 }
 
 /** Sfera luminosa che si espande in inspirazione e si contrae in espirazione. */
-class PacerView(ctx: Context) : View(ctx) {
-    private var state: PacerState? = null
-    private var caption = ""
-    private val density = ctx.resources.displayMetrics.density
+open class PacerView(ctx: Context) : View(ctx) {
+    protected var state: PacerState? = null
+    protected var caption = ""
+    protected val density = ctx.resources.displayMetrics.density
     private val pFill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pHalo = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pRing = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -181,10 +181,10 @@ class PacerView(ctx: Context) : View(ctx) {
     private val pText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.rgb(14, 28, 46); textAlign = Paint.Align.CENTER; textSize = 30f * density; typeface = Fonts.light
     }
-    private val pSmall = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    protected val pSmall = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Palette.muted; textAlign = Paint.Align.CENTER; textSize = 16f * density; typeface = Fonts.light
     }
-    private var color = Palette.inhale
+    protected var color = Palette.inhale
 
     fun set(st: PacerState?, caption: String) {
         state = st

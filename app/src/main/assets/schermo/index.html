@@ -106,10 +106,20 @@ function frame(){
   const [g, w, h] = fit($("circle"));
   g.clearRect(0,0,w,h);
   const cx = w/2, cy = h/2, rMax = Math.min(w,h)*0.44, rMin = rMax*0.38;
-  g.lineWidth = 2; g.strokeStyle = "rgba(243,246,250,.2)";
-  g.beginPath(); g.arc(cx,cy,rMax,0,7); g.stroke();
-  g.beginPath(); g.arc(cx,cy,rMin,0,7); g.stroke();
-  if (st.phase) {
+  if (st.visual !== "frattale") {
+    g.lineWidth = 2; g.strokeStyle = "rgba(243,246,250,.2)";
+    g.beginPath(); g.arc(cx,cy,rMax,0,7); g.stroke();
+    g.beginPath(); g.arc(cx,cy,rMin,0,7); g.stroke();
+  }
+  if (st.phase && st.visual === "frattale") {
+    shownLevel += ((st.level||0) - shownLevel) * 0.25;
+    const target = hex(PH[st.phase] || "#6EC6FF");
+    color = color.map((c,i) => c + (target[i]-c)*0.08);
+    drawFractal(g, cx, cy, Math.min(w,h)*0.48, shownLevel);
+    g.fillStyle = "rgba(243,246,250,.6)"; g.textAlign = "center"; g.textBaseline = "middle";
+    g.font = `300 ${Math.round(h*0.05)}px system-ui, sans-serif`;
+    g.fillText(st.phaseLabel || "", cx, h - h*0.09);
+  } else if (st.phase) {
     shownLevel += ((st.level||0) - shownLevel) * 0.35;
     const target = hex(PH[st.phase] || "#6EC6FF");
     color = color.map((c,i) => c + (target[i]-c)*0.08);
@@ -134,6 +144,21 @@ function frame(){
     g.fillText(st.caption, cx, h - h*0.03);
   }
   requestAnimationFrame(frame);
+}
+
+// frattale a sei bracci: si apre con l'inspirazione, si chiude con l'espirazione, ruota piano
+const T0 = performance.now();
+function drawFractal(g, cx, cy, rMax, lvl){
+  const rgb = color.map(Math.round).join(",");
+  const glow = g.createRadialGradient(cx,cy,0,cx,cy,rMax);
+  glow.addColorStop(0, `rgba(${rgb},${(0.12+0.16*lvl).toFixed(3)})`); glow.addColorStop(1, "rgba(0,0,0,0)");
+  g.fillStyle = glow; g.beginPath(); g.arc(cx,cy,rMax,0,7); g.fill();
+  const rot = 2*Math.PI*((performance.now()-T0)/1000)/240, spread = 0.30+0.42*lvl, ratio = 0.60+0.10*lvl, len = rMax*(0.24+0.08*lvl), D = 7;
+  g.lineCap = "round";
+  function br(x,y,a,l,d){ if (!d) return; const x2 = x+Math.cos(a)*l, y2 = y+Math.sin(a)*l, f = d/D;
+    g.strokeStyle = `rgba(${rgb},${(0.16+0.43*f).toFixed(3)})`; g.lineWidth = 0.8+2.6*f;
+    g.beginPath(); g.moveTo(x,y); g.lineTo(x2,y2); g.stroke(); br(x2,y2,a-spread,l*ratio,d-1); br(x2,y2,a+spread,l*ratio,d-1); }
+  for (let k=0;k<6;k++) br(cx,cy,rot+k*Math.PI/3,len,D);
 }
 
 function drawTrace(){

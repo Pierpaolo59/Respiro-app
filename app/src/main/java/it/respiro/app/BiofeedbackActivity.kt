@@ -98,7 +98,10 @@ class BiofeedbackActivity : Activity() {
         // si parte dagli ultimi valori salvati; senza nessuna prova, da un ritmo tipico modificabile
         baseline = store.baseline ?: Baseline.manual(DEFAULT_RR, null)
         rec = Recorder(this)
-        sound = SoundEngine().apply { guideEnabled = store.guideTone }
+        sound = SoundEngine().apply {
+            guideEnabled = store.guideTone
+            guideSound = GuideSound.of(store.guideSound)
+        }
         speaker = Speaker(this).apply { enabled = store.voice }
 
         val col = screen()
@@ -123,7 +126,7 @@ class BiofeedbackActivity : Activity() {
         col.addView(howTo)
         startBtn = button("Avvia") { if (state == State.SETTLE || state == State.RUN) end(false) else begin() }
         col.addView(startBtn)
-        pacerView = PacerView(this)
+        pacerView = if (store.visual == "frattale") FractalView(this) else PacerView(this)
         col.addView(pacerView)
         status = label("", 16f).apply { typeface = Fonts.light; gravity = android.view.Gravity.CENTER }
         col.addView(status)
@@ -303,7 +306,7 @@ class BiofeedbackActivity : Activity() {
                 sound.setGuide(true, st.level, st.phase == Phase.INHALE || st.phase == Phase.EXHALE)
                 pacerView.set(st, "un respiro ogni ${fmt(st.pattern.ttot, 1)} s")
                 Live.publish(
-                    "training", "Training", liveStatus, pacer = st,
+                    "training", "Training", liveStatus, pacer = st, visual = store.visual,
                     caption = "un respiro ogni ${fmt(st.pattern.ttot, 1)} s",
                     guide = fmt(coach!!.level), you = liveYou, info = liveInfo, force = false
                 )
