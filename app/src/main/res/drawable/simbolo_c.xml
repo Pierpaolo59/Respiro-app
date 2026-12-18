@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simbolo C: cerchi sull'acqua (il respiro che si espande) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M54,30a24,24 0,1 1,0 48a24,24 0,1 1,0 -48z"
+        android:strokeColor="#594FD1C5" android:strokeWidth="2" android:fillColor="#00000000" />
+    <path android:pathData="M54,37a17,17 0,1 1,0 34a17,17 0,1 1,0 -34z"
+        android:strokeColor="#A64FD1C5" android:strokeWidth="2.5" android:fillColor="#00000000" />
+    <path android:pathData="M54,45a9,9 0,1 1,0 18a9,9 0,1 1,0 -18z" android:fillColor="#FFF3F6FA" />
+</vector>

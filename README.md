@@ -1,4 +1,4 @@
-# Respiro
+# MoveBreath
 
 App Android che misura il respiro con l'accelerometro del telefono appoggiato sull'addome
 e guida l'utente, con un biofeedback sonoro, a rallentare gradualmente la frequenza respiratoria.
@@ -66,8 +66,11 @@ respiratoria o un pneumotacografo) resta da fare.
   all'espirazione, 30% all'inspirazione, 15% alla pausa dopo l'espirazione e 5% alla pausa dopo l'inspirazione.
 - Un cambio di frequenza viene applicato solo all'inizio del respiro successivo.
 - Un respiro è "a ritmo" se dura almeno il 90% di quello della guida. Dopo 4 respiri a ritmo di fila
-  (e almeno 45 s allo stesso livello) la guida rallenta di un passo. Se per 6 respiri di fila
-  l'utente resta molto più veloce, la guida torna indietro di un passo.
+  (e almeno 45 s allo stesso livello) la guida rallenta di un passo. 
+- **Strategia prudente, solo riduzione**: se per 3 respiri di fila la persona respira già più lenta
+  della guida (almeno il 10%), la guida la segue e rallenta fino al suo ritmo, al massimo di 1 atto/min
+  per volta e mai sotto l'obiettivo. Se la persona respira più veloce, la guida non accelera mai:
+  resta al suo ritmo e aspetta.
 - **Partenza**: la guida parte dalla frequenza dell'ultima prova (salvata sempre, anche se con pochi
   respiri validi, con un avviso). Nei 30 s di ambientamento l'app ascolta il respiro: se in quel
   momento è già più lento della prova, la guida parte da lì. Non parte mai più veloce.
@@ -98,3 +101,15 @@ Ogni registrazione salva in `Android/data/it.respiro.app/files/` tre CSV: dati g
 
 GitHub Actions esegue i test e produce l'APK di debug (artefatto `respiro-debug-apk`).
 In locale: `gradle testDebugUnitTest assembleDebug`.
+
+## Progressi
+
+La scheda "I tuoi progressi" raccoglie, con data e ora, ogni prova del respiro e ogni training.
+Una frase riassume se il respiro a riposo è diventato più lento; due grafici mostrano il ritmo a
+riposo prova dopo prova e, per ogni training, il ritmo all'inizio e alla fine. Alla fine di ogni
+training un grafico mostra il ritmo della persona e quello della guida minuto per minuto.
+
+## Icona
+
+Il simbolo è in `app/src/main/res/drawable/simbolo.xml`, che punta a una delle tre proposte
+(`simbolo_a` onda nel cerchio, `simbolo_b` fiore di loto, `simbolo_c` cerchi sull'acqua).

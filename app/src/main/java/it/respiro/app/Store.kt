@@ -101,6 +101,23 @@ class Store(private val ctx: Context) {
         p.edit().putString("sessions", a.toString()).apply()
     }
 
+    /** Storico delle prove del respiro (valori di partenza di ogni prova). */
+    fun addTest(b: Baseline) {
+        val a = tests()
+        a.put(b.toJson())
+        while (a.length() > 200) a.remove(0)
+        p.edit().putString("tests", a.toString()).apply()
+    }
+
+    fun tests(): List<Baseline> {
+        val a = runCatching { JSONArray(p.getString("tests", "[]")) }.getOrDefault(JSONArray())
+        val out = ArrayList<Baseline>()
+        for (i in 0 until a.length()) runCatching { out.add(Baseline.fromJson(a.getJSONObject(i))) }
+        // prove fatte prima dello storico: c'è almeno l'ultima
+        if (out.isEmpty()) baseline?.let { out.add(it) }
+        return out.sortedBy { it.date }
+    }
+
     fun sessions(): JSONArray = runCatching { JSONArray(p.getString("sessions", "[]")) }.getOrDefault(JSONArray())
 
     fun dir(): File = (ctx.getExternalFilesDir(null) ?: ctx.filesDir).also { it.mkdirs() }
@@ -122,4 +139,5 @@ class Store(private val ctx: Context) {
 }
 
 fun fmt(v: Double, d: Int = 1): String = "%.${d}f".format(v)
+fun dayText(ms: Long): String = SimpleDateFormat("d/M", Locale.ITALIAN).format(Date(ms))
 fun dateText(ms: Long): String = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.ITALIAN).format(Date(ms))

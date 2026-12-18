@@ -109,11 +109,13 @@ data class CoachConfig(
     val breathsPerLevel: Int = 4,       // respiri consecutivi "a ritmo" per scendere di livello
     val minSecondsPerLevel: Double = 45.0,
     val tolerance: Double = 0.10,       // un respiro è "a ritmo" se dura almeno il 90% del previsto
-    val easeAfter: Int = 6,             // respiri troppo veloci di fila prima di tornare indietro di un livello
+    val followAfter: Int = 3,           // respiri di fila più lenti della guida prima che la guida si adegui
+    val followTolerance: Double = 0.10, // "più lento" = almeno il 10% più lungo del respiro della guida
+    val followMaxStep: Double = 1.0,    // di quanto può scendere la guida in un solo adeguamento (atti/min)
     val reductionStep: Double = 0.25    // calo minimo della frequenza misurata per il suono di premio
 )
 
-enum class CoachEventType { ON_TARGET, REDUCTION, LEVEL_UP, FINAL_REACHED, EASE }
+enum class CoachEventType { ON_TARGET, REDUCTION, LEVEL_UP, FOLLOW, FINAL_REACHED }
 
 data class CoachEvent(val type: CoachEventType, val value: Double)
 
@@ -122,7 +124,11 @@ data class CoachEvent(val type: CoachEventType, val value: Double)
  * - ON_TARGET: respiro alla frequenza della guida (o più lento)
  * - REDUCTION: la frequenza misurata (mediana degli ultimi 3 respiri) scende sotto il miglior valore raggiunto
  * - LEVEL_UP: dopo [CoachConfig.breathsPerLevel] respiri a ritmo la guida rallenta di [CoachConfig.step]
- * - EASE: se per molti respiri l'utente resta troppo veloce, la guida torna indietro di un livello
+ * - FOLLOW: se la persona respira già più lentamente della guida per qualche respiro, la guida
+ *   la segue e rallenta fino al suo ritmo (al massimo di [CoachConfig.followMaxStep] per volta)
+ *
+ * Strategia prudente: la guida si adatta solo rallentando. Se la persona respira più veloce
+ * della guida, la guida non accelera: resta al suo ritmo e aspetta.
  */
 class Coach(val cfg: CoachConfig) {
     var level = cfg.startRr
@@ -138,7 +144,7 @@ class Coach(val cfg: CoachConfig) {
     var lowestLevel = cfg.startRr
         private set
     private var levelSince = Double.NaN
-    private var offStreak = 0
+    private var slowStreak = 0
     private val recent = ArrayList<Double>()
 
     val rollingRr: Double
@@ -157,12 +163,11 @@ class Coach(val cfg: CoachConfig) {
         if (ttot >= target * (1 - cfg.tolerance)) {
             streak++
             onTargetCount++
-            offStreak = 0
             ev.add(CoachEvent(CoachEventType.ON_TARGET, streak.toDouble()))
         } else {
             streak = 0
-            if (ttot < target * (1 - 2 * cfg.tolerance)) offStreak++
         }
+        slowStreak = if (ttot >= target * (1 + cfg.followTolerance)) slowStreak + 1 else 0
         if (recent.size >= 3) {
             val r = rollingRr
             if (r <= best - cfg.reductionStep) {
@@ -170,21 +175,24 @@ class Coach(val cfg: CoachConfig) {
                 ev.add(CoachEvent(CoachEventType.REDUCTION, r))
             }
         }
-        if (streak >= cfg.breathsPerLevel && now - levelSince >= cfg.minSecondsPerLevel &&
-            level > cfg.finalRr + 1e-9
-        ) {
+        val wasAboveFinal = level > cfg.finalRr + 1e-9
+        if (slowStreak >= cfg.followAfter && wasAboveFinal) {
+            // la persona è già più lenta della guida: la guida la segue
+            val measured = 60.0 / median(recent.takeLast(cfg.followAfter))
+            level = max(cfg.finalRr, max(level - cfg.followMaxStep, measured))
+            lowestLevel = min(lowestLevel, level)
+            levelSince = now
+            streak = 0
+            slowStreak = 0
+            ev.add(CoachEvent(CoachEventType.FOLLOW, level))
+        } else if (streak >= cfg.breathsPerLevel && now - levelSince >= cfg.minSecondsPerLevel && wasAboveFinal) {
             level = max(cfg.finalRr, level - cfg.step)
             lowestLevel = min(lowestLevel, level)
             levelSince = now
             streak = 0
             ev.add(CoachEvent(CoachEventType.LEVEL_UP, level))
-            if (level <= cfg.finalRr + 1e-9) ev.add(CoachEvent(CoachEventType.FINAL_REACHED, level))
-        } else if (offStreak >= cfg.easeAfter && level < cfg.startRr - 1e-9) {
-            level = min(cfg.startRr, level + cfg.step)
-            levelSince = now
-            offStreak = 0
-            ev.add(CoachEvent(CoachEventType.EASE, level))
         }
+        if (wasAboveFinal && level <= cfg.finalRr + 1e-9) ev.add(CoachEvent(CoachEventType.FINAL_REACHED, level))
         return ev
     }
 }

@@ -13,5 +13,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Respiro"
+rootProject.name = "MoveBreath"
 include(":app")

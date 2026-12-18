@@ -51,6 +51,13 @@ class BiofeedbackActivity : Activity() {
     private lateinit var legend: View
     private lateinit var report: TextView
     private lateinit var homeBtn: Button
+    private lateinit var resultCard: LinearLayout
+    private lateinit var resultText: TextView
+    private lateinit var resultChart: LineChartView
+    private lateinit var detailsBtn: Button
+    private val traceMin = DoubleBuf()   // minuto della sessione
+    private val traceRr = DoubleBuf()    // frequenza di quel respiro
+    private val traceGuide = DoubleBuf() // frequenza della guida in quel momento
 
     private var state = State.IDLE
     private var pacer: Pacer? = null
@@ -126,10 +133,34 @@ class BiofeedbackActivity : Activity() {
         col.addView(chart)
         legend = muted("Linea bianca: il tuo respiro · tratteggio: la guida", 12f)
         col.addView(legend)
-        report = label("", 15f)
+        // a fine sessione: una frase semplice e un grafico, i numeri tecnici solo a richiesta
+        resultCard = card().apply { visibility = View.GONE }
+        resultText = label("", 17f).apply { typeface = Fonts.light }
+        resultChart = LineChartView(this).apply {
+            yUnit = "resp/min"
+            xFormat = { "${fmt(it, 0)} min" }
+            tooltipX = { "minuto ${fmt(it, 1)}" }
+        }
+        resultCard.addView(resultText)
+        resultCard.addView(resultChart)
+        resultCard.addView(muted(
+            "La linea \"tu\" mostra il ritmo del tuo respiro durante il training, " +
+                "la linea \"guida\" il ritmo proposto. Se scendono, il respiro si è calmato.", 12f
+        ))
+        col.addView(resultCard)
+        report = label("", 14f).apply { visibility = View.GONE }
+        detailsBtn = button("Dettagli", primary = false) {
+            val show = report.visibility != View.VISIBLE
+            report.visibility = if (show) View.VISIBLE else View.GONE
+            detailsBtn.text = if (show) "Nascondi i dettagli" else "Dettagli"
+        }.apply { visibility = View.GONE }
+        col.addView(detailsBtn)
         col.addView(report)
         homeBtn = button("Torna alla pagina iniziale", primary = false) { finish() }
         col.addView(homeBtn)
+        col.addView(button("I tuoi progressi", primary = false) {
+            startActivity(android.content.Intent(this, HistoryActivity::class.java))
+        })
         pacerView.set(null, "Premi Avvia")
         if (!rec.available) {
             status.text = "Questo telefono non ha l'accelerometro."
@@ -163,6 +194,10 @@ class BiofeedbackActivity : Activity() {
         state = State.SETTLE
         howTo.visibility = View.GONE
         homeBtn.visibility = View.GONE
+        resultCard.visibility = View.GONE
+        detailsBtn.visibility = View.GONE
+        report.visibility = View.GONE
+        traceMin.clear(); traceRr.clear(); traceGuide.clear()
         values.visibility = View.VISIBLE
         guideValue.text = "–"; yourValue.text = "–"
         speaker.say(Prompt.SETTLE)
@@ -244,12 +279,17 @@ class BiofeedbackActivity : Activity() {
                         reward?.levelUp()
                         speaker.say(Prompt.SLOWER)
                     }
-                    CoachEventType.FINAL_REACHED -> speaker.say(Prompt.GOAL)
-                    CoachEventType.EASE -> {
+                    CoachEventType.FOLLOW -> {
+                        // la persona era già più lenta: la guida la segue
                         pacer!!.setRate(ev.value)
-                        speaker.say(Prompt.EASE)
+                        reward?.levelUp()
+                        speaker.say(Prompt.SLOWER)
                     }
+                    CoachEventType.FINAL_REACHED -> speaker.say(Prompt.GOAL)
                 }
+                traceMin.add((cy.end - runFrom) / 60.0)
+                traceRr.add(cy.rr)
+                traceGuide.add(c.level)
             }
             chart.setData(a.t, a.signal, a.cycles)
             chart.setGuide(gT, gL)
@@ -312,6 +352,7 @@ class BiofeedbackActivity : Activity() {
             .put("onTargetPct", onPct)
         store.addSession(o)
 
+        showResult(endRr)
         report.text = "RISULTATO DELLA SESSIONE\n" +
             "Durata: ${fmt(dur / 60)} min, respiri misurati: ${c.breaths}\n" +
             "Frequenza di partenza della guida: ${fmt(startRr)} atti/min (prova: ${fmt(baseline.rr)})\n" +
@@ -319,6 +360,41 @@ class BiofeedbackActivity : Activity() {
             "Tua frequenza negli ultimi 2 minuti: ${if (endRr.isNaN()) "–" else fmt(endRr)} atti/min\n" +
             "Respiri a ritmo con la guida: ${fmt(onPct, 0)}%\n\n" +
             "File salvati in ${dir.absolutePath}"
+    }
+
+    /** Grafico e frase semplice di fine sessione. */
+    private fun showResult(endRr: Double) {
+        val n = traceRr.size
+        resultCard.visibility = View.VISIBLE
+        detailsBtn.visibility = View.VISIBLE
+        if (n < 2) {
+            resultText.text = "Il training è stato troppo breve per vedere com'è andata. La prossima volta prova a restare almeno qualche minuto."
+            resultChart.series = emptyList()
+            return
+        }
+        // ritmo "tu": mediana degli ultimi 3 respiri, per una linea più leggibile
+        val smooth = DoubleArray(n) { i ->
+            val a = maxOf(0, i - 2)
+            median((a..i).map { traceRr[it] })
+        }
+        val xs = traceMin.data.copyOf(n)
+        resultChart.series = listOf(
+            Series("guida", xs, traceGuide.data.copyOf(n), ChartColors.guide, dashed = true, dots = false, step = true),
+            Series("tu", xs, smooth, ChartColors.you, dots = false)
+        )
+        val first = median((0 until minOf(3, n)).map { traceRr[it] })
+        val last = if (!endRr.isNaN()) endRr else smooth.last()
+        val c = coach!!
+        val sb = StringBuilder()
+        sb.append(
+            when {
+                first - last >= 0.5 -> "Hai iniziato a ${fmt(first)} respiri al minuto e hai finito a ${fmt(last)}: il tuo respiro si è calmato."
+                last - first >= 0.5 -> "Hai iniziato a ${fmt(first)} respiri al minuto e hai finito a ${fmt(last)}: oggi il respiro è rimasto un po' veloce. Va bene così, conta la costanza."
+                else -> "Il tuo ritmo è rimasto stabile, intorno a ${fmt(last)} respiri al minuto."
+            }
+        )
+        if (c.breaths > 0) sb.append("\nHai seguito la guida in ${c.onTargetCount} respiri su ${c.breaths}.")
+        resultText.text = sb.toString()
     }
 
     override fun onPause() {

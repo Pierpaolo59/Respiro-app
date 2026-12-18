@@ -261,7 +261,9 @@ class AnalysisActivity : Activity() {
         report.text = reportText(s, a) + "\n\nFile salvati in ${dir.absolutePath}"
         // i valori dell'ultima prova diventano sempre la partenza del biofeedback
         val reliable = s.validCycles >= 5 && s.quality >= 0.6
-        store.baseline = Baseline.from(s, lastOrientation, reliable)
+        val b = Baseline.from(s, lastOrientation, reliable)
+        store.baseline = b
+        store.addTest(b)
         report.append("\n\n✓ Il biofeedback partirà da ${fmt(s.rr)} atti/min.")
         if (!reliable) {
             report.append("\nAttenzione: solo ${s.validCycles} respiri validi. Se puoi, ripeti la prova.")

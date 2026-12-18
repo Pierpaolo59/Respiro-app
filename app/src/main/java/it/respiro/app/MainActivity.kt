@@ -15,7 +15,6 @@ class MainActivity : Activity() {
     private lateinit var store: Store
     private lateinit var speaker: Speaker
     private lateinit var baselineText: TextView
-    private lateinit var historyText: TextView
     private lateinit var voiceText: TextView
     private lateinit var musicText: TextView
     private lateinit var feedbackBtn: android.widget.Button
@@ -25,7 +24,16 @@ class MainActivity : Activity() {
         store = Store(this)
         speaker = Speaker(this)
         val col = screen()
-        col.addView(heading("Respiro", 40f))
+        // nome dell'app con il simbolo di calma accanto
+        col.addView(android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            addView(android.widget.ImageView(this@MainActivity).apply {
+                setImageResource(R.drawable.simbolo)
+                layoutParams = android.widget.LinearLayout.LayoutParams(dp(64), dp(64))
+            })
+            addView(heading("MoveBreath", 38f))
+        })
         col.addView(muted(
             "1. Prova: l'app ascolta il tuo respiro abituale. Tu respiri come sempre.\n" +
                 "2. Biofeedback: un suono ti guida a rallentare il respiro, poco alla volta. " +
@@ -34,6 +42,9 @@ class MainActivity : Activity() {
         col.addView(button("1 · Prova del respiro") { startActivity(Intent(this, AnalysisActivity::class.java)) })
         feedbackBtn = button("2 · Biofeedback") { startActivity(Intent(this, BiofeedbackActivity::class.java)) }
         col.addView(feedbackBtn)
+        col.addView(button("3 · I tuoi progressi", primary = false) {
+            startActivity(Intent(this, HistoryActivity::class.java))
+        })
 
         col.addView(card().apply {
             addView(label("Valori di partenza", 18f, true))
@@ -98,11 +109,6 @@ class MainActivity : Activity() {
             ))
         })
 
-        col.addView(card().apply {
-            addView(label("Ultime sessioni", 18f, true))
-            historyText = label("", 14f).apply { typeface = Fonts.light }
-            addView(historyText)
-        })
         col.addView(muted("Dati di ogni registrazione (CSV): ${store.dir().absolutePath}", 11f))
     }
 
@@ -200,16 +206,6 @@ class MainActivity : Activity() {
                 "Espirazione ${fmt(b.te, 1)} s · pausa ${fmt(b.tp2, 1)} s" +
                 (if (!b.reliable) "\nPochi respiri validi: se puoi, ripeti la prova." else "") +
                 (if (b.orientation == "incerto") "\nInspirazione ed espirazione non distinte con certezza: ripeti la prova." else "")
-        }
-        val a = store.sessions()
-        historyText.text = if (a.length() == 0) "Nessuna sessione." else buildString {
-            for (i in a.length() - 1 downTo maxOf(0, a.length() - 5)) {
-                val o = a.getJSONObject(i)
-                val end = if (o.isNull("endRr")) "–" else fmt(o.getDouble("endRr"))
-                val start = fmt(o.optDouble("startRr", o.getDouble("baselineRr")))
-                append("${dateText(o.getLong("date"))}: da $start a $end atti/min, " +
-                    "a ritmo ${fmt(o.getDouble("onTargetPct"), 0)}%\n")
-            }
         }
     }
 

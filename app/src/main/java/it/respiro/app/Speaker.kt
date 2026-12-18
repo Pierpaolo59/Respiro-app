@@ -18,7 +18,6 @@ enum class Prompt(val key: String, val text: String) {
     FOLLOW("segui", "Segui il suono."),
     SLOWER("rallentiamo", "Bene. Rallentiamo un poco."),
     GOAL("obiettivo", "Obiettivo raggiunto. Continua così."),
-    EASE("piu_veloce", "Va bene così. Torniamo un po' più veloci."),
     SESSION_DONE("fine_sessione", "Finito. Ottimo lavoro."),
     TEST("prova", "Ciao. Questa è la voce che ti guiderà.")
 }
