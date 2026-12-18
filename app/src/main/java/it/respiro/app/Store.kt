@@ -103,7 +103,7 @@ class Store(private val ctx: Context) {
 
     /** Storico delle prove del respiro (valori di partenza di ogni prova). */
     fun addTest(b: Baseline) {
-        val a = tests()
+        val a = runCatching { JSONArray(p.getString("tests", "[]")) }.getOrDefault(JSONArray())
         a.put(b.toJson())
         while (a.length() > 200) a.remove(0)
         p.edit().putString("tests", a.toString()).apply()
