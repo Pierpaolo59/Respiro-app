@@ -102,14 +102,6 @@ class Store(private val ctx: Context) {
         get() = p.getBoolean("voice", true)
         set(v) = p.edit().putBoolean("voice", v).apply()
 
-    /** Nome della voce di sintesi scelta (vuoto = la più naturale disponibile). */
-    var voiceName: String
-        get() = p.getString("voiceName", "") ?: ""
-        set(v) = p.edit().putString("voiceName", v).apply()
-    /** Cartella con le frasi registrate (URI SAF), vuoto = nessuna. */
-    var voiceFolder: String
-        get() = p.getString("voiceFolder", "") ?: ""
-        set(v) = p.edit().putString("voiceFolder", v).apply()
     /** Musica di premio: "archi" (integrata) oppure "file". */
     var rewardMode: String
         get() = p.getString("rewardMode", "archi") ?: "archi"

@@ -31,7 +31,7 @@ object HowTo {
         )),
         Section("Con uno schermo grande", listOf(
             Line("cf_12", "Se vuoi vedere la guida e il tuo respiro senza alzare la testa, puoi seguirli sul computer o sulla televisione. Il telefono e il computer devono essere collegati alla stessa rete Wi-Fi."),
-            Line("cf_13", "Nella pagina iniziale tocca Schermo grande e segui i passi. Attivalo: sul telefono compare un indirizzo che inizia con http. Scrivilo nella barra del browser del computer, e vedrai tutto in grande.")
+            Line("cf_13", "Nella schermata della prova o del biofeedback tocca Vuoi vedere tutto sul PC o sulla TV, e segui i passi. Attivalo: sul telefono compare un indirizzo che inizia con http. Scrivilo nella barra del browser del computer, e vedrai tutto in grande.")
         )),
         Section("Attenzione", listOf(
             Line("cf_14", "Se ti gira la testa o senti fastidio, torna a respirare come ti viene naturale. Non forzare mai il respiro.")
