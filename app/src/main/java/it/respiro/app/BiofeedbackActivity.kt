@@ -338,19 +338,23 @@ class BiofeedbackActivity : Activity() {
                 if (!cy.valid || cy.onset < runFrom - 1 || cy.end <= lastEnd + 0.3 || cy.end > t - 1.5) continue
                 lastEnd = cy.end
                 breaths.add(cy)
-                for (ev in c.onBreath(cy.ttot, cy.end)) when (ev.type) {
+                val events = c.onBreath(cy.ttot, cy.end)
+                // se nello stesso respiro si raggiunge l'obiettivo, si dice solo "Obiettivo raggiunto"
+                // (altrimenti "Rallentiamo" verrebbe troncata subito)
+                val goal = events.any { it.type == CoachEventType.FINAL_REACHED }
+                for (ev in events) when (ev.type) {
                     CoachEventType.ON_TARGET -> reward?.onTarget(ev.value.toInt())
                     CoachEventType.REDUCTION -> reward?.reduction()
                     CoachEventType.LEVEL_UP -> {
                         pacer!!.setRate(ev.value)
                         reward?.levelUp()
-                        speaker.say(Prompt.SLOWER)
+                        if (!goal) speaker.say(Prompt.SLOWER)
                     }
                     CoachEventType.FOLLOW -> {
                         // la persona era già più lenta: la guida la segue
                         pacer!!.setRate(ev.value)
                         reward?.levelUp()
-                        speaker.say(Prompt.SLOWER)
+                        if (!goal) speaker.say(Prompt.SLOWER)
                     }
                     CoachEventType.FINAL_REACHED -> speaker.say(Prompt.GOAL)
                 }

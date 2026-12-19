@@ -16,7 +16,7 @@ segui | Segui il suono. | quando parte la guida del training
 rallentiamo | Bene. Rallentiamo un poco. | quando la guida rallenta
 obiettivo | Obiettivo raggiunto. Continua così. | quando arrivi alla frequenza obiettivo
 fine_sessione | Finito. Ottimo lavoro. | fine del training
-prova | Ciao. Questa è la voce che ti guiderà. | esempio, quando provi la voce (facoltativa)
+prova | Ciao. Questa è la voce che ti guiderà. | quando accendi le indicazioni vocali nelle Impostazioni
 
 == 2. FRASI NUOVE: GUIDA A VOCE DURANTE GLI ESERCIZI (per usare l'app a occhi chiusi) ==
 ascolto | Ora ascolto il tuo respiro. Continua a respirare come sempre. | prova: finito l'ambientamento, inizia la misura
@@ -44,7 +44,7 @@ cf_09 | Premi Avvia e, se vuoi, chiudi gli occhi. La voce ti dice cosa fare: non
 cf_10 | Fai la prova la prima volta, e poi ogni tanto, per esempio una volta alla settimana. Il training si può fare ogni giorno, anche per pochi minuti. | Come funziona
 cf_11 | Nella scheda I tuoi progressi trovi i grafici delle prove e dei training, con la data e l'ora. Così vedi se, col tempo, il tuo respiro diventa più lento. | Come funziona
 cf_12 | Se vuoi vedere la guida e il tuo respiro senza alzare la testa, puoi seguirli sul computer o sulla televisione. Il telefono e il computer devono essere collegati alla stessa rete Wi-Fi. | Come funziona
-cf_13 | Nella pagina iniziale tocca Schermo grande e segui i passi. Attivalo: sul telefono compare un indirizzo che inizia con http. Scrivilo nella barra del browser del computer, e vedrai tutto in grande. | Come funziona
+cf_13 | Nella schermata della prova o del biofeedback tocca Vuoi vedere tutto sul PC o sulla TV, e segui i passi. Attivalo: sul telefono compare un indirizzo che inizia con http. Scrivilo nella barra del browser del computer, e vedrai tutto in grande. | Come funziona
 cf_14 | Se ti gira la testa o senti fastidio, torna a respirare come ti viene naturale. Non forzare mai il respiro. | Come funziona
 
 NON PIÙ USATA: piu_veloce (la guida non accelera più). Il file si può cancellare.

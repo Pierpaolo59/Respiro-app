@@ -3,10 +3,8 @@ package it.respiro.app
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.provider.DocumentsContract
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.speech.tts.Voice
@@ -22,7 +20,7 @@ enum class Prompt(val key: String, val text: String) {
     SLOWER("rallentiamo", "Bene. Rallentiamo un poco."),
     GOAL("obiettivo", "Obiettivo raggiunto. Continua così."),
     SESSION_DONE("fine_sessione", "Finito. Ottimo lavoro."),
-    TEST("prova", "Ciao. Questa è la voce che ti guiderà."),
+    TEST("prova", "Ciao. Questa è la voce che ti guiderà."), // quando si accendono le indicazioni vocali
     // per usare l'app senza guardare lo schermo
     LISTEN("ascolto", "Ora ascolto il tuo respiro. Continua a respirare come sempre."),
     GUIDE_HOWTO("spiega_guida", "Quando il suono sale, inspira. Quando scende, espira. Quando resta fermo, fai una pausa."),
@@ -42,40 +40,31 @@ enum class Prompt(val key: String, val text: String) {
 /** Una frase da dire: [key] è il nome del file audio (senza estensione). */
 data class Line(val key: String, val text: String)
 
-/** Tutte le frasi che l'app può dire, per contare le registrazioni. */
+/** Tutte le frasi che l'app può dire (ognuna ha la sua registrazione in assets/voce). */
 fun allLines(): List<Line> = Prompt.values().map { it.line() } + HowTo.lines()
 
 /**
- * Indicazioni vocali, in ordine di priorità:
- * 1. una cartella di registrazioni scelta dall'utente nelle impostazioni (es. "segui.m4a");
- * 2. le registrazioni incluse nell'app (assets/voce/<chiave>.mp3), usate per impostazione predefinita;
- * 3. altrimenti la sintesi vocale del sistema, con la voce italiana di qualità più alta
- *    disponibile (le voci "di rete" di Google sono molto più naturali di quelle di base),
- *    oppure quella scelta nelle impostazioni; parlata un po' più lenta e più bassa.
+ * Indicazioni vocali: le registrazioni incluse nell'app (assets/voce/<chiave>.mp3).
+ * Solo se manca la registrazione, la sintesi vocale del sistema con la voce italiana di qualità
+ * più alta disponibile, parlata un po' più lenta e più bassa (durante gli esercizi no: vedi [synthOk]).
  */
 class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
-    private val store = Store(ctx)
     private val main = Handler(Looper.getMainLooper())
     private val pending = HashMap<String, () -> Unit>()
     private var gen = 0
     private val tts = TextToSpeech(ctx.applicationContext, this)
     private var ready = false
     private var player: MediaPlayer? = null
-    private val recorded = HashMap<String, Uri>()
     private val bundled: Set<String> = runCatching {
         ctx.assets.list("voce").orEmpty().map { it.substringBeforeLast('.').lowercase(Locale.ROOT) }.toSet()
     }.getOrDefault(emptySet())
     var enabled = true
 
-    init {
-        loadRecordings()
-    }
-
     override fun onInit(status: Int) {
         if (status != TextToSpeech.SUCCESS) return
         val r = tts.setLanguage(Locale.ITALIAN)
         ready = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
-        chooseVoice(store.voiceName)
+        chooseVoice()
         tts.setSpeechRate(0.85f)
         tts.setPitch(0.95f)
         tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
@@ -92,47 +81,16 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
     }
 
     /** Voci italiane installate, dalla più naturale. */
-    fun italianVoices(): List<Voice> = runCatching {
+    private fun italianVoices(): List<Voice> = runCatching {
         tts.voices.orEmpty()
             .filter { it.locale.language == "it" && !it.features.orEmpty().contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) }
             .sortedWith(compareByDescending<Voice> { it.quality }.thenBy { it.latency })
     }.getOrDefault(emptyList())
 
-    fun chooseVoice(name: String) {
+    private fun chooseVoice() {
         if (!ready) return
-        val list = italianVoices()
-        val v = list.firstOrNull { it.name == name } ?: list.firstOrNull()
-        if (v != null) tts.voice = v
+        italianVoices().firstOrNull()?.let { tts.voice = it }
     }
-
-    fun currentVoiceName(): String = runCatching { tts.voice?.name ?: "" }.getOrDefault("")
-
-    private fun loadRecordings() {
-        recorded.clear()
-        val folder = store.voiceFolder
-        if (folder.isEmpty()) return
-        runCatching {
-            val tree = Uri.parse(folder)
-            val children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
-            ctx.contentResolver.query(
-                children,
-                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID, DocumentsContract.Document.COLUMN_DISPLAY_NAME),
-                null, null, null
-            )?.use { c ->
-                while (c.moveToNext()) {
-                    val name = c.getString(1) ?: continue
-                    val base = name.substringBeforeLast('.').lowercase(Locale.ROOT)
-                    recorded[base] = DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0))
-                }
-            }
-        }
-    }
-
-    /** Quante frasi hanno una registrazione propria. */
-    fun recordedCount(): Int = allLines().count { recorded.containsKey(it.key) }
-
-    /** Quante frasi hanno una registrazione inclusa nell'app. */
-    fun bundledCount(): Int = allLines().count { bundled.contains(it.key) }
 
     fun say(p: Prompt) {
         if (!enabled) return
@@ -144,7 +102,7 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
      * Durante gli esercizi la voce di sintesi si usa solo se non c'è nessuna voce registrata:
      * mescolare due voci disorienta. Una frase non ancora registrata resta scritta sullo schermo.
      */
-    private fun synthOk() = recorded.isEmpty() && bundled.isEmpty()
+    private fun synthOk() = bundled.isEmpty()
 
     /**
      * Dice le frasi una dopo l'altra, con una breve pausa tra l'una e l'altra.
@@ -171,7 +129,6 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
     }
 
     private fun speak(l: Line, onDone: (() -> Unit)?, synth: Boolean) {
-        recorded[l.key]?.let { uri -> if (play(onDone) { setDataSource(ctx.applicationContext, uri) }) return }
         if (bundled.contains(l.key)) {
             val ok = play(onDone) {
                 ctx.assets.openFd("voce/${l.key}.mp3").use { fd ->
@@ -184,12 +141,6 @@ class Speaker(private val ctx: Context) : TextToSpeech.OnInitListener {
         val id = "${l.key}#${System.nanoTime()}"
         if (onDone != null) synchronized(pending) { pending[id] = onDone }
         tts.speak(l.text, TextToSpeech.QUEUE_FLUSH, null, id)
-    }
-
-    /** Solo la voce di sintesi (per provare la voce di riserva). */
-    fun saySynth(p: Prompt) {
-        player?.release(); player = null
-        if (ready) tts.speak(p.text, TextToSpeech.QUEUE_FLUSH, null, p.key)
     }
 
     /** Riproduce una registrazione; false se non si riesce ad aprirla (si userà la sintesi). */

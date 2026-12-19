@@ -32,6 +32,9 @@
             android:name=".ScreenActivity"
             android:exported="false" />
         <activity
+            android:name=".SettingsActivity"
+            android:exported="false" />
+        <activity
             android:name=".HowToActivity"
             android:exported="false" />
         <activity
